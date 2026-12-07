@@ -1,0 +1,45 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type Kind = "Bool" | "Int" | "Float" | "Str" | "List" | "Map" | "Object" | "Opaque";
+export type Lens = "Money" | "Hearts" | "RouteFlag" | "Progress" | "Stats" | "Items" | "Noise" | "Unsorted";
+export type Layer = "Profile" | "GameNames" | "NameTokens" | "ValueShape" | "Grouping";
+
+export interface SaveEntry { path: string; file_name: string; slot: string; modified: number; size: number }
+export interface Game { name: string; engine: string; save_dir: string; game_dir: string | null; saves: SaveEntry[]; last_played: number }
+export interface LibraryOut { games: Game[]; folders: string[]; backup_count: number; backup_bytes: number; last_save: string | null }
+export interface Health { status: "healthy" | "readonly" | "unsupported"; detail: string | null; engine: string | null; thumbnail: string | null }
+export interface Reason { layer: Layer; lens: Lens; text: string }
+export interface Origin { file: string; start: number; end: number }
+export interface Variable {
+  path: string; name: string; label: string | null; kind: Kind; text: string; editable: boolean;
+  meta: string | null; origin: Origin | null; lens: Lens; confidence: number; leaning: Lens;
+  group: string | null; reasons: Reason[];
+}
+export interface DocInfo { format: string; engine: string; container: string; game_title: string | null; notes: string[] }
+export interface OpenOut {
+  session: number; path: string; file_name: string; slot: string; size: number; game: Game; info: DocInfo;
+  read_only: string | null; variables: Variable[]; running: string | null;
+}
+export interface WriteReport { target: string; backup: string | null; changed: string[]; size: number }
+export interface Backup { path: string; source: string; game: string; created: number; size: number }
+
+export const api = {
+  library: () => invoke<LibraryOut>("library"),
+  addFolder: (path: string) => invoke<LibraryOut>("add_folder", { path }),
+  removeFolder: (path: string) => invoke<LibraryOut>("remove_folder", { path }),
+  saveHealth: (path: string) => invoke<Health>("save_health", { path }),
+  openSave: (path: string) => invoke<OpenOut>("open_save", { path }),
+  closeSave: (session: number) => invoke<void>("close_save", { session }),
+  checkValue: (session: number, path: string, text: string) => invoke<string>("check_value", { session, path, text }),
+  gameRunning: (session: number) => invoke<string | null>("game_running", { session }),
+  writeSave: (session: number, edits: { path: string; text: string }[], target: string | null) =>
+    invoke<{ report: WriteReport; reopened: OpenOut }>("write_save", { session, edits, target }),
+  backups: () => invoke<Backup[]>("backups"),
+  restoreBackup: (path: string) => invoke<string | null>("restore_backup", { path }),
+  launchPath: () => invoke<string | null>("launch_path"),
+  siblingSaves: (session: number) => invoke<SaveEntry[]>("sibling_saves", { session }),
+};
+
+export function errorText(e: unknown): string {
+  return typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
+}

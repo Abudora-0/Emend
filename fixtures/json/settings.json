@@ -1,0 +1,5 @@
+{
+  "gold": 250,
+  "unlocked": [true, false],
+  "player": { "name": "Noa", "speed": 1.5 }
+}

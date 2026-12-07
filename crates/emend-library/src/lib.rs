@@ -1,0 +1,262 @@
+//! Finds games and their saves on this computer: Ren'Py's shared save folder
+//! plus any folders the user adds.
+
+use serde::Serialize;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct SaveEntry {
+    pub path: PathBuf,
+    pub file_name: String,
+    pub slot: String,
+    pub modified: u64,
+    pub size: u64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Game {
+    pub name: String,
+    pub engine: String,
+    pub save_dir: PathBuf,
+    /// The game install folder, when the saves sit inside it.
+    pub game_dir: Option<PathBuf>,
+    pub saves: Vec<SaveEntry>,
+    pub last_played: u64,
+}
+
+const SAVE_EXTS: &[&str] = &["save", "rpgsave", "rmmzsave"];
+
+pub fn is_save_file(path: &Path) -> bool {
+    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    SAVE_EXTS.contains(&ext.as_str()) || path.file_name().is_some_and(|n| n == "persistent")
+}
+
+/// Human slot name from a save file name.
+pub fn slot_name(file_name: &str) -> String {
+    let stem = file_name.rsplit_once('.').map_or(file_name, |(s, _)| s);
+    if file_name == "persistent" {
+        return "Persistent data".into();
+    }
+    // Ren'Py: 1-3-LT1, auto-2-LT1, quick-1-LT1
+    let parts: Vec<&str> = stem.split('-').collect();
+    if parts.len() >= 2 {
+        let n = parts[1];
+        match parts[0] {
+            "auto" => return format!("Auto {n}"),
+            "quick" => return format!("Quick {n}"),
+            "_reload" => return format!("Reload {n}"),
+            page if page.chars().all(|c| c.is_ascii_digit()) => {
+                return if page == "1" { format!("Slot {n}") } else { format!("Page {page}, slot {n}") };
+            }
+            _ => {}
+        }
+    }
+    // RPG Maker: file3, file0 (MZ autosave), global, config
+    match stem {
+        "global" => return "Global info".into(),
+        "config" => return "Settings".into(),
+        "file0" => return "Autosave".into(),
+        _ => {}
+    }
+    if let Some(n) = stem.strip_prefix("file").filter(|n| n.chars().all(|c| c.is_ascii_digit()) && !n.is_empty()) {
+        return format!("Slot {n}");
+    }
+    stem.to_string()
+}
+
+/// "MidnightOrchard-1712345" reads as "Midnight Orchard".
+pub fn pretty_game_name(dir_name: &str) -> String {
+    let base = match dir_name.rsplit_once('-') {
+        Some((b, tail)) if !b.is_empty() && tail.chars().all(|c| c.is_ascii_digit()) => b,
+        _ => dir_name,
+    };
+    let chars: Vec<char> = base.chars().map(|c| if c == '_' { ' ' } else { c }).collect();
+    let mut out = String::new();
+    for (i, &c) in chars.iter().enumerate() {
+        if i > 0 && c.is_uppercase() {
+            let p = chars[i - 1];
+            let next_lower = chars.get(i + 1).is_some_and(|n| n.is_lowercase());
+            // fooBar, and the B in ABar
+            if p.is_lowercase() || (p.is_uppercase() && next_lower) {
+                out.push(' ');
+            }
+        }
+        out.push(c);
+    }
+    out.trim().to_string()
+}
+
+fn modified(meta: &fs::Metadata) -> u64 {
+    meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+pub fn saves_in(dir: &Path) -> Vec<SaveEntry> {
+    let mut out: Vec<SaveEntry> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let path = e.path();
+            let meta = e.metadata().ok()?;
+            if !meta.is_file() || !is_save_file(&path) {
+                return None;
+            }
+            let file_name = e.file_name().to_string_lossy().into_owned();
+            Some(SaveEntry { slot: slot_name(&file_name), modified: modified(&meta), size: meta.len(), file_name, path })
+        })
+        .collect();
+    out.sort_by(|a, b| b.modified.cmp(&a.modified));
+    out
+}
+
+fn game(name: String, engine: &str, save_dir: PathBuf, game_dir: Option<PathBuf>) -> Option<Game> {
+    let saves = saves_in(&save_dir);
+    if saves.is_empty() {
+        return None;
+    }
+    let last_played = saves.iter().map(|s| s.modified).max().unwrap_or(0);
+    Some(Game { name, engine: engine.into(), save_dir, game_dir, saves, last_played })
+}
+
+fn rpg_title(game_dir: &Path) -> Option<String> {
+    let text = ["data/System.json", "www/data/System.json"]
+        .iter()
+        .find_map(|p| fs::read_to_string(game_dir.join(p)).ok())?;
+    let v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    v.get("gameTitle")?.as_str().map(str::to_string).filter(|s| !s.is_empty())
+}
+
+fn folder_name(p: &Path) -> String {
+    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+/// Looks for known save layouts inside `root`, a few levels deep.
+fn scan_folder(root: &Path, depth: usize, out: &mut Vec<Game>) {
+    let name = || pretty_game_name(&folder_name(root));
+    let found = [
+        ("game/saves", "Ren'Py"),
+        ("www/save", "RPG Maker MV"),
+        ("save", "RPG Maker"),
+    ]
+    .iter()
+    .find_map(|(sub, engine)| {
+        let dir = root.join(sub);
+        dir.is_dir().then(|| {
+            let engine = if *engine == "RPG Maker" {
+                if saves_in(&dir).iter().any(|s| s.file_name.ends_with(".rmmzsave")) { "RPG Maker MZ" } else { "RPG Maker MV" }
+            } else {
+                engine
+            };
+            let title = if engine.starts_with("RPG") { rpg_title(root) } else { None };
+            game(title.unwrap_or_else(name), engine, dir, Some(root.to_path_buf()))
+        })
+    })
+    .flatten();
+    if let Some(g) = found {
+        out.push(g);
+        return;
+    }
+    // A folder that itself holds saves.
+    if let Some(g) = game(name(), "Unknown", root.to_path_buf(), None) {
+        let engine = match g.saves.first().map(|s| s.file_name.rsplit('.').next().unwrap_or("")) {
+            Some("save") | Some("persistent") => "Ren'Py",
+            Some("rpgsave") => "RPG Maker MV",
+            Some("rmmzsave") => "RPG Maker MZ",
+            _ => "Unknown",
+        };
+        out.push(Game { engine: engine.into(), ..g });
+        return;
+    }
+    if depth == 0 {
+        return;
+    }
+    for e in fs::read_dir(root).into_iter().flatten().flatten() {
+        if e.file_type().is_ok_and(|t| t.is_dir()) {
+            scan_folder(&e.path(), depth - 1, out);
+        }
+    }
+}
+
+/// `%APPDATA%\RenPy`, where Ren'Py keeps a copy of every game's saves.
+pub fn renpy_appdata() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("RenPy")).filter(|p| p.is_dir())
+}
+
+pub fn scan(folders: &[PathBuf]) -> Vec<Game> {
+    let mut out = Vec::new();
+    if let Some(renpy) = renpy_appdata() {
+        for e in fs::read_dir(renpy).into_iter().flatten().flatten() {
+            let dir = e.path();
+            let name = folder_name(&dir);
+            if dir.is_dir() && name != "tokens" {
+                if let Some(g) = game(pretty_game_name(&name), "Ren'Py", dir, None) {
+                    out.push(g);
+                }
+            }
+        }
+    }
+    for f in folders {
+        scan_folder(f, 3, &mut out);
+    }
+    out.sort_by(|a, b| b.last_played.cmp(&a.last_played));
+    out.dedup_by(|a, b| a.save_dir == b.save_dir);
+    out
+}
+
+/// The game a single save file belongs to, for saves opened directly.
+pub fn game_for_save(path: &Path) -> Option<Game> {
+    let dir = path.parent()?;
+    let mut out = Vec::new();
+    // saves/ inside game/ inside the install folder, or save/ inside the install folder
+    let candidates = [dir.parent().and_then(Path::parent), dir.parent()];
+    for root in candidates.into_iter().flatten() {
+        scan_folder(root, 0, &mut out);
+        if let Some(g) = out.pop().filter(|g| g.save_dir == dir) {
+            return Some(g);
+        }
+    }
+    let appdata = renpy_appdata();
+    let engine = if appdata.as_deref().is_some_and(|a| dir.starts_with(a)) { "Ren'Py" } else { "Unknown" };
+    game(pretty_game_name(&folder_name(dir)), engine, dir.to_path_buf(), None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slot_names() {
+        assert_eq!(slot_name("1-3-LT1.save"), "Slot 3");
+        assert_eq!(slot_name("2-1-LT1.save"), "Page 2, slot 1");
+        assert_eq!(slot_name("auto-1-LT1.save"), "Auto 1");
+        assert_eq!(slot_name("quick-2-LT1.save"), "Quick 2");
+        assert_eq!(slot_name("file3.rpgsave"), "Slot 3");
+        assert_eq!(slot_name("file0.rmmzsave"), "Autosave");
+        assert_eq!(slot_name("persistent"), "Persistent data");
+    }
+
+    #[test]
+    fn game_names() {
+        assert_eq!(pretty_game_name("MidnightOrchard-1712345"), "Midnight Orchard");
+        assert_eq!(pretty_game_name("lantern_court"), "lantern court");
+        assert_eq!(pretty_game_name("Game-v2"), "Game-v2");
+        assert_eq!(pretty_game_name("ACollegeofThirst-1705683006"), "A Collegeof Thirst");
+        assert_eq!(pretty_game_name("LogoutDeniedVN-1773600296"), "Logout Denied VN");
+    }
+
+    #[test]
+    fn finds_fixture_games() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+        let mut games = Vec::new();
+        scan_folder(&fixtures, 3, &mut games);
+        let find = |n: &str| games.iter().find(|g| g.name == n).unwrap_or_else(|| panic!("{n} missing"));
+        assert_eq!(find("Lantern Court").engine, "RPG Maker MV");
+        assert_eq!(find("Tidewater").engine, "RPG Maker MZ");
+        assert_eq!(find("renpy8").engine, "Ren'Py");
+        assert_eq!(find("renpy8").saves.len(), 3);
+        let save = fixtures.join("rpgmaker-mz/save/file1.rmmzsave");
+        assert_eq!(game_for_save(&save).unwrap().name, "Tidewater");
+    }
+}

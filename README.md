@@ -1,0 +1,65 @@
+# Emend
+
+An offline save editor for Windows. Open a Ren'Py, RPG Maker MV/MZ or plain JSON save, see every
+variable, change what you want, and write it back with a backup and a read-back check.
+
+Two views of the same save:
+
+- **Classic**: every variable in one flat table with type chips.
+- **Smart**: variables sorted into lenses (Money, Hearts, Route flags, Progress, Stats, Items,
+  Unsorted), each with a confidence score and the reasons behind it.
+
+## Supported in v0.1
+
+| Format | Files |
+| --- | --- |
+| Ren'Py 6 to 8 | `*.save` (zip with a pickled `log`), `persistent` (zlib pickle) |
+| RPG Maker MV | `*.rpgsave` (LZString base64 JSON), labels from `data/System.json` |
+| RPG Maker MZ | `*.rmmzsave` (zlib JSON), labels from `data/System.json` |
+| Generic | `*.json`, `*.sav` holding JSON |
+
+Every save passes a round-trip gate when opened: Emend writes it back unchanged in memory and
+compares. A save that fails opens read-only.
+
+## Safety
+
+- Nothing is executed from a save. Pickles are read by a symbolic VM that never imports or calls.
+- Edits splice only the bytes of the changed value and keep its encoding.
+- Before a write: the file must be unchanged on disk since it was opened, and a backup is taken.
+- The write goes to a temporary file that is swapped in, then read back. If anything other than
+  the edited values changed, the original is put back.
+- No network access, no telemetry, no account.
+
+## Layout
+
+```
+crates/emend-tree       unified variable tree shared by every format
+crates/emend-formats    format detection, parsers, writers, round-trip gate
+crates/emend-classify   lens classifier
+crates/emend-safe       fingerprint, backups, atomic write, read-back verify
+crates/emend-library    finds games and saves on disk
+src-tauri               Tauri app and commands
+src                     Svelte UI
+fixtures                generated test saves and the scripts that make them
+```
+
+## Build
+
+Needs Rust (stable), Node 20+ and the WebView2 runtime.
+
+```
+npm install
+npm run tauri dev      # run with hot reload
+npm run tauri build    # release build and installer
+cargo test --workspace
+npm run check
+```
+
+Fixtures are regenerated with `python fixtures/tools/make_renpy.py` and
+`node fixtures/tools/make_rpgmaker.mjs fixtures` (needs `lz-string` and `pako`).
+
+## Project rules
+
+- No em dashes anywhere in project files: code, comments, docs, UI text.
+- Commit history has no AI authors or co-authors and no tool attribution.
+- Fully offline. Parsers never execute code found in a save.

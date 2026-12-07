@@ -1,0 +1,95 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { listen } from "@tauri-apps/api/event";
+  import { getCurrentWebview } from "@tauri-apps/api/webview";
+  import { api, errorText } from "./lib/api";
+  import { app } from "./lib/store.svelte";
+  import TopBar from "./lib/TopBar.svelte";
+  import Library from "./screens/Library.svelte";
+  import Editor from "./screens/Editor.svelte";
+  import Review from "./screens/Review.svelte";
+  import Later from "./screens/Later.svelte";
+  import Ask from "./lib/Ask.svelte";
+
+  let searchInput = $state<HTMLInputElement>();
+  let dragging = $state(false);
+
+  async function dropped(paths: string[]) {
+    const [first] = paths;
+    if (!first) return;
+    // A path without an extension or with a trailing separator is treated as a folder.
+    const name = first.split(/[\\/]/).pop() ?? "";
+    const looksLikeFile = /\.[a-z0-9]+$/i.test(name) || name === "persistent";
+    if (looksLikeFile) {
+      await app.open(first);
+    } else {
+      try {
+        app.library = await api.addFolder(first);
+        app.screen = "library";
+        app.notify("ok", `Added ${name} to the library.`);
+      } catch (e) {
+        app.notify("error", errorText(e));
+      }
+    }
+  }
+
+  onMount(() => {
+    app.refreshLibrary();
+    api.launchPath().then((p) => {
+      if (p) app.open(p);
+    });
+    const unlisten = [
+      listen<string>("open-path", (e) => app.open(e.payload)),
+      getCurrentWebview().onDragDropEvent((e) => {
+        if (e.payload.type === "over" || e.payload.type === "enter") dragging = true;
+        else if (e.payload.type === "drop") {
+          dragging = false;
+          dropped(e.payload.paths);
+        } else dragging = false;
+      }),
+    ];
+    return () => unlisten.forEach((u) => u.then((f) => f()));
+  });
+
+  function onKey(e: KeyboardEvent) {
+    if (e.ctrlKey && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      searchInput?.focus();
+      searchInput?.select();
+    }
+  }
+</script>
+
+<svelte:window onkeydown={onKey} />
+
+<div class="shell" class:dragging>
+  <TopBar bind:searchInput />
+  <main>
+    {#if app.screen === "library"}
+      <Library {dragging} />
+    {:else if app.screen === "editor"}
+      <Editor />
+    {:else if app.screen === "review"}
+      <Review />
+    {:else}
+      <Later screen={app.screen} />
+    {/if}
+  </main>
+  {#if app.toast}
+    <div class="toast {app.toast.kind}" role="status">
+      <span>{app.toast.text}</span>
+      <button aria-label="Dismiss message" onclick={() => (app.toast = null)}>×</button>
+    </div>
+  {/if}
+  <Ask />
+</div>
+
+<style>
+  .shell { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+  main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .toast { position: fixed; left: 50%; bottom: 46px; transform: translateX(-50%); max-width: 720px; display: flex; gap: 14px; align-items: center; padding: 10px 12px 10px 16px; border-radius: 12px; background: var(--raised); border: 1px solid var(--line-strong); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); font-size: 13px; z-index: 50; }
+  .toast.ok { border-color: #2f5a4a; }
+  .toast.error { border-color: #6a3a45; color: #ffd0d0; }
+  .toast button { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; padding: 2px 6px; border-radius: 6px; }
+  .toast button:hover { color: var(--text); background: var(--line); }
+</style>

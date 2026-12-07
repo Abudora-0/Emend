@@ -1,0 +1,12 @@
+[package]
+name = "emend-safe"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+emend-tree.workspace = true
+emend-formats.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }

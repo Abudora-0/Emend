@@ -1,0 +1,27 @@
+[package]
+name = "emend"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Offline save editor that sorts variables by meaning"
+
+[lib]
+name = "emend_app"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+emend-tree.workspace = true
+emend-formats.workspace = true
+emend-classify.workspace = true
+emend-safe.workspace = true
+emend-library = { path = "../crates/emend-library" }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-window-state = "2"
+base64 = "0.22"

@@ -1,0 +1,405 @@
+//! Tauri command handlers. Each one forwards to the core crates; no save logic
+//! lives here.
+
+use base64::Engine;
+use emend_classify::{classify, Guess, Lens, Options, Reason};
+use emend_formats::{open, verify_roundtrip, DocInfo, SaveDoc};
+use emend_library::{Game, SaveEntry};
+use emend_safe::{fingerprint, Backup, WritePlan};
+use emend_tree::{Kind, Origin, SetValue, Value};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Mutex;
+use tauri::{Emitter, Manager, State};
+
+type CmdResult<T> = Result<T, String>;
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+#[derive(Default, Serialize, Deserialize)]
+struct Config {
+    folders: Vec<PathBuf>,
+    last_save: Option<PathBuf>,
+}
+
+struct Session {
+    path: PathBuf,
+    fingerprint: u64,
+    doc: Box<dyn SaveDoc>,
+    read_only: Option<String>,
+    game: Game,
+}
+
+struct AppState {
+    sessions: Mutex<HashMap<u32, Session>>,
+    next_id: AtomicU32,
+    config: Mutex<Config>,
+    config_path: PathBuf,
+    backups: PathBuf,
+}
+
+impl AppState {
+    fn save_config(&self, cfg: &Config) {
+        if let Some(dir) = self.config_path.parent() {
+            let _ = fs::create_dir_all(dir);
+        }
+        if let Ok(text) = serde_json::to_string_pretty(cfg) {
+            let _ = emend_safe::atomic_write(&self.config_path, text.as_bytes());
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct LibraryOut {
+    games: Vec<Game>,
+    folders: Vec<PathBuf>,
+    backup_count: usize,
+    backup_bytes: u64,
+    last_save: Option<PathBuf>,
+}
+
+fn library_out(state: &AppState) -> LibraryOut {
+    let cfg = state.config.lock().unwrap();
+    let backups = emend_safe::list_backups(&state.backups);
+    LibraryOut {
+        games: emend_library::scan(&cfg.folders),
+        folders: cfg.folders.clone(),
+        backup_count: backups.len(),
+        backup_bytes: backups.iter().map(|b| b.size).sum(),
+        last_save: cfg.last_save.clone(),
+    }
+}
+
+#[tauri::command]
+async fn library(state: State<'_, AppState>) -> CmdResult<LibraryOut> {
+    Ok(library_out(&state))
+}
+
+#[tauri::command]
+async fn add_folder(state: State<'_, AppState>, path: PathBuf) -> CmdResult<LibraryOut> {
+    {
+        let mut cfg = state.config.lock().unwrap();
+        if !cfg.folders.contains(&path) {
+            cfg.folders.push(path);
+        }
+        state.save_config(&cfg);
+    }
+    Ok(library_out(&state))
+}
+
+#[tauri::command]
+async fn remove_folder(state: State<'_, AppState>, path: PathBuf) -> CmdResult<LibraryOut> {
+    {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.folders.retain(|f| f != &path);
+        state.save_config(&cfg);
+    }
+    Ok(library_out(&state))
+}
+
+#[derive(Serialize)]
+struct Health {
+    status: &'static str,
+    detail: Option<String>,
+    engine: Option<String>,
+    thumbnail: Option<String>,
+}
+
+fn data_url(png: &[u8]) -> String {
+    format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png))
+}
+
+#[tauri::command]
+async fn save_health(path: PathBuf) -> CmdResult<Health> {
+    let bytes = fs::read(&path).map_err(err)?;
+    Ok(match open(&path, &bytes) {
+        Ok(doc) => {
+            let gate = verify_roundtrip(&path, doc.as_ref());
+            Health {
+                status: if gate.is_ok() { "healthy" } else { "readonly" },
+                detail: gate.err(),
+                engine: Some(doc.info().engine.clone()),
+                thumbnail: doc.thumbnail().as_deref().map(data_url),
+            }
+        }
+        Err(e) => Health { status: "unsupported", detail: Some(e.to_string()), engine: None, thumbnail: None },
+    })
+}
+
+#[derive(Serialize)]
+struct VarOut {
+    path: String,
+    name: String,
+    label: Option<String>,
+    kind: Kind,
+    text: String,
+    editable: bool,
+    meta: Option<String>,
+    origin: Option<Origin>,
+    lens: Lens,
+    confidence: u8,
+    leaning: Lens,
+    group: Option<String>,
+    reasons: Vec<Reason>,
+}
+
+#[derive(Serialize)]
+struct OpenOut {
+    session: u32,
+    path: PathBuf,
+    file_name: String,
+    slot: String,
+    size: u64,
+    game: Game,
+    info: DocInfo,
+    read_only: Option<String>,
+    variables: Vec<VarOut>,
+    running: Option<String>,
+}
+
+/// The last path segment; an item index is shown on the nearest named parent,
+/// so `store/seen_rooms/__args__/0/1` reads as `seen_rooms[1]`.
+fn var_name(path: &str) -> String {
+    let last = emend_tree::last_segment(path);
+    if !last.chars().all(|c| c.is_ascii_digit()) {
+        return last;
+    }
+    let base = path
+        .split('/')
+        .rev()
+        .skip(1)
+        .find(|s| !s.chars().all(|c| c.is_ascii_digit()) && !matches!(*s, "@a" | "_data" | "__args__"));
+    match base {
+        Some(b) => format!("{}[{last}]", b.replace("~1", "/").replace("~0", "~")),
+        None => last,
+    }
+}
+
+fn variables(doc: &dyn SaveDoc) -> Vec<VarOut> {
+    let mut guesses = classify(doc.tree(), &doc.info().engine, &Options::default());
+    doc.tree()
+        .variables()
+        .into_iter()
+        .map(|n| {
+            let g = guesses.remove(&n.path).unwrap_or(Guess {
+                lens: Lens::Unsorted,
+                confidence: 0,
+                leaning: Lens::Unsorted,
+                group: None,
+                reasons: Vec::new(),
+            });
+            VarOut {
+                path: n.path.clone(),
+                name: var_name(&n.path),
+                label: n.label.clone(),
+                kind: n.kind,
+                text: n.text(),
+                editable: n.is_editable(),
+                meta: n.meta.clone(),
+                origin: n.origin.clone(),
+                lens: g.lens,
+                confidence: g.confidence,
+                leaning: g.leaning,
+                group: g.group,
+                reasons: g.reasons,
+            }
+        })
+        .collect()
+}
+
+fn running(game: &Game) -> Option<String> {
+    emend_safe::running_game(game.game_dir.as_deref(), Some(&game.name))
+}
+
+fn open_session(state: &AppState, path: &Path) -> CmdResult<OpenOut> {
+    let bytes = fs::read(path).map_err(err)?;
+    let doc = open(path, &bytes).map_err(err)?;
+    let read_only = verify_roundtrip(path, doc.as_ref()).err();
+    let mut game = emend_library::game_for_save(path).ok_or("could not read the save folder")?;
+    if let Some(title) = &doc.info().game_title {
+        game.name = title.clone();
+    }
+    if game.engine == "Unknown" || game.engine == "RPG Maker" {
+        game.engine = doc.info().engine.clone();
+    }
+    let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let out = OpenOut {
+        session: 0,
+        path: path.to_path_buf(),
+        slot: emend_library::slot_name(&file_name),
+        file_name,
+        size: bytes.len() as u64,
+        info: doc.info().clone(),
+        read_only: read_only.clone(),
+        variables: variables(doc.as_ref()),
+        running: running(&game),
+        game: game.clone(),
+    };
+    let id = state.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+    state.sessions.lock().unwrap().insert(
+        id,
+        Session { path: path.to_path_buf(), fingerprint: fingerprint(&bytes), doc, read_only, game },
+    );
+    {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.last_save = Some(path.to_path_buf());
+        state.save_config(&cfg);
+    }
+    Ok(OpenOut { session: id, ..out })
+}
+
+#[tauri::command]
+async fn open_save(state: State<'_, AppState>, path: PathBuf) -> CmdResult<OpenOut> {
+    open_session(&state, &path)
+}
+
+#[tauri::command]
+fn close_save(state: State<'_, AppState>, session: u32) {
+    state.sessions.lock().unwrap().remove(&session);
+}
+
+/// Parses an edit the way the writer will, so the UI can reject it early.
+#[tauri::command]
+fn check_value(state: State<'_, AppState>, session: u32, path: String, text: String) -> CmdResult<String> {
+    let sessions = state.sessions.lock().unwrap();
+    let s = sessions.get(&session).ok_or("this save is no longer open")?;
+    let node = s.doc.tree().find(&path).ok_or("no such variable")?;
+    if !node.is_editable() {
+        return Err("this value cannot be edited".into());
+    }
+    let v = Value::parse_as(node.kind, &text).map_err(err)?;
+    Ok(v.text())
+}
+
+#[tauri::command]
+fn game_running(state: State<'_, AppState>, session: u32) -> Option<String> {
+    let game = state.sessions.lock().unwrap().get(&session).map(|s| s.game.clone())?;
+    running(&game)
+}
+
+#[derive(Deserialize)]
+struct EditIn {
+    path: String,
+    text: String,
+}
+
+#[derive(Serialize)]
+struct WriteOut {
+    report: emend_safe::WriteReport,
+    reopened: OpenOut,
+}
+
+#[tauri::command]
+async fn write_save(
+    state: State<'_, AppState>,
+    session: u32,
+    edits: Vec<EditIn>,
+    target: Option<PathBuf>,
+) -> CmdResult<WriteOut> {
+    let (source, opened, game_name, set) = {
+        let sessions = state.sessions.lock().unwrap();
+        let s = sessions.get(&session).ok_or("this save is no longer open")?;
+        if let Some(why) = &s.read_only {
+            return Err(format!("this save is read-only: {why}"));
+        }
+        let mut set = Vec::with_capacity(edits.len());
+        for e in &edits {
+            let node = s.doc.tree().find(&e.path).ok_or_else(|| format!("no variable at {}", e.path))?;
+            let value = Value::parse_as(node.kind, &e.text).map_err(|x| format!("{}: {x}", e.path))?;
+            set.push(SetValue { path: e.path.clone(), value });
+        }
+        (s.path.clone(), s.fingerprint, s.game.name.clone(), set)
+    };
+    let target = target.unwrap_or_else(|| source.clone());
+    let report = emend_safe::write_save(&WritePlan {
+        source: &source,
+        target: &target,
+        backups: &state.backups,
+        game: &game_name,
+        opened,
+        edits: &set,
+    })
+    .map_err(err)?;
+    state.sessions.lock().unwrap().remove(&session);
+    let reopened = open_session(&state, &target)?;
+    Ok(WriteOut { report, reopened })
+}
+
+#[tauri::command]
+async fn backups(state: State<'_, AppState>) -> CmdResult<Vec<Backup>> {
+    Ok(emend_safe::list_backups(&state.backups))
+}
+
+#[tauri::command]
+async fn restore_backup(state: State<'_, AppState>, path: PathBuf) -> CmdResult<Option<PathBuf>> {
+    let b = emend_safe::list_backups(&state.backups)
+        .into_iter()
+        .find(|b| b.path == path)
+        .ok_or("that restore point no longer exists")?;
+    emend_safe::restore(&state.backups, &b).map_err(err)
+}
+
+/// A save path passed on the command line, as "Open with Emend" will do.
+#[tauri::command]
+fn launch_path() -> Option<PathBuf> {
+    std::env::args_os().skip(1).map(PathBuf::from).find(|p| p.is_file())
+}
+
+#[tauri::command]
+fn sibling_saves(state: State<'_, AppState>, session: u32) -> Vec<SaveEntry> {
+    let sessions = state.sessions.lock().unwrap();
+    sessions.get(&session).map(|s| emend_library::saves_in(&s.game.save_dir)).unwrap_or_default()
+}
+
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.set_focus();
+            }
+            if let Some(p) = args.iter().skip(1).map(PathBuf::from).find(|p| p.is_file()) {
+                let _ = app.emit("open-path", p);
+            }
+        }))
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let data = app.path().app_data_dir()?;
+            let config_path = app.path().app_config_dir()?.join("config.json");
+            let config = fs::read_to_string(&config_path)
+                .ok()
+                .and_then(|t| serde_json::from_str(&t).ok())
+                .unwrap_or_default();
+            app.manage(AppState {
+                sessions: Mutex::new(HashMap::new()),
+                next_id: AtomicU32::new(0),
+                config: Mutex::new(config),
+                config_path,
+                backups: data.join("backups"),
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            library,
+            add_folder,
+            remove_folder,
+            save_health,
+            open_save,
+            close_save,
+            check_value,
+            game_running,
+            write_save,
+            backups,
+            restore_backup,
+            launch_path,
+            sibling_saves,
+        ])
+        .run(tauri::generate_context!())
+        .expect("failed to start Emend");
+}

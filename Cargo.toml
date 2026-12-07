@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+emend-tree = { path = "crates/emend-tree" }
+emend-formats = { path = "crates/emend-formats" }
+emend-classify = { path = "crates/emend-classify" }
+emend-safe = { path = "crates/emend-safe" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true
