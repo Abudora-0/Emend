@@ -16,6 +16,14 @@ emend-formats = { path = "crates/emend-formats" }
 emend-classify = { path = "crates/emend-classify" }
 emend-safe = { path = "crates/emend-safe" }
 
+# Full debug info for every dependency costs gigabytes in target/. Keep line
+# numbers for our own crates (enough for backtraces) and none for dependencies.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 codegen-units = 1
 lto = true
