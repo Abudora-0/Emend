@@ -1,0 +1,3 @@
+# Test saves must stay byte for byte as generated, so never convert line endings.
+fixtures/** -text
+fixtures/tools/** text=auto
