@@ -2,7 +2,8 @@
 //! zlib-compressed pickle).
 
 use crate::pickle::{encode_scalar, PObj, Pickle};
-use crate::{corrupt, DocInfo, FormatError, ReadContext, Result, SaveDoc, SaveFormat};
+use crate::renpy_sign::{Keys, Trust};
+use crate::{corrupt, DocInfo, FormatError, ReadContext, Result, SaveDoc, SaveFormat, Signing};
 use emend_tree::{join, Kind, Node, Tree, Value};
 use std::collections::HashMap;
 use std::io::{Cursor, Read, Write};
@@ -11,6 +12,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipArchive, ZipWriter};
 
 const LOG: &str = "log";
+const SIGNATURES: &str = "signatures";
 
 /// Pickle plus the tree built from it, rebuilt after every edit.
 struct PickleDoc {
@@ -90,9 +92,26 @@ pub struct RenpySaveFormat;
 
 pub struct RenpySave {
     zip: Vec<u8>,
+    /// The log as it was read, to tell whether anything changed.
+    log: Vec<u8>,
     doc: PickleDoc,
     info: DocInfo,
     thumbnail: Option<Vec<u8>>,
+    /// Set only when the save is signed by a key the player trusts.
+    signer: Option<Keys>,
+}
+
+/// Decides who may re-sign a file and what to tell the user about it. Only a file
+/// the player already trusts is re-signed: signing someone else's save would skip
+/// the prompt Ren'Py shows before loading a save that could carry code.
+fn signing(keys: Option<&Keys>, data: &[u8], signatures: &str) -> (Trust, Option<Keys>) {
+    let Some(keys) = keys else {
+        let trust = if signatures.trim().is_empty() { Trust::Unsigned } else { Trust::Foreign };
+        return (trust, None);
+    };
+    let trust = keys.trust(data, signatures);
+    let signer = (trust == Trust::Trusted && keys.can_sign()).then(|| keys.clone());
+    (trust, signer)
 }
 
 fn read_entry(archive: &mut ZipArchive<Cursor<&[u8]>>, name: &str) -> Option<Vec<u8>> {
@@ -119,32 +138,33 @@ impl SaveFormat for RenpySaveFormat {
             .map(|v| String::from_utf8_lossy(&v).trim().to_string());
         let extra = read_entry(&mut archive, "extra_info").map(|v| String::from_utf8_lossy(&v).trim().to_string());
         let thumbnail = read_entry(&mut archive, "screenshot.png");
-        let signed = archive.index_for_name("signatures").is_some();
+        let signatures = read_entry(&mut archive, SIGNATURES).map(|s| String::from_utf8_lossy(&s).into_owned());
+        let (trust, signer) = signing(ctx.keys, &log, signatures.as_deref().unwrap_or(""));
 
-        let doc = PickleDoc::new(log, LOG, save_tree)?;
+        let doc = PickleDoc::new(log.clone(), LOG, save_tree)?;
         // Real saves store "Ren'Py 8.3.4.24120703"; older tools store only the number.
         let number = version.as_deref().map(|v| v.trim_start_matches("Ren'Py").trim());
         let major = number.and_then(|v| v.split('.').next()).unwrap_or("");
         let engine = if major.is_empty() { "Ren'Py".to_string() } else { format!("Ren'Py {major}") };
         let mut notes = Vec::new();
-        if signed {
-            notes.push(
-                "This save is signed. Emend cannot re-sign it yet, so after a write the game will ask whether to trust it."
-                    .to_string(),
-            );
-        }
+        let signature = match (trust, &signer) {
+            (Trust::Unsigned, _) => Signing::None,
+            (Trust::Trusted, Some(_)) => Signing::Renewed,
+            _ if ctx.keys.is_none() => Signing::Nokey,
+            _ => Signing::Kept,
+        };
         if let Some(e) = extra.filter(|e| !e.is_empty()) {
             notes.push(format!("Save name: {e}"));
         }
-        let _ = ctx;
         let info = DocInfo {
             format: "renpy-save",
             engine,
             container: format!("zip / pickle {}", doc.pickle.proto),
             game_title: None,
             notes,
+            signature,
         };
-        Ok(Box::new(RenpySave { zip: bytes.to_vec(), doc, info, thumbnail }))
+        Ok(Box::new(RenpySave { zip: bytes.to_vec(), log, doc, info, thumbnail, signer }))
     }
 }
 
@@ -162,14 +182,24 @@ impl SaveDoc for RenpySave {
     }
 
     /// Copies every zip entry byte for byte except `log`, which is written with
-    /// the compression it had.
+    /// the compression it had, and `signatures`, which is renewed when the
+    /// player's key signed the original. An unedited save comes back unchanged.
     fn to_bytes(&self) -> Result<Vec<u8>> {
+        if self.doc.data == self.log {
+            return Ok(self.zip.clone());
+        }
         let mut archive = ZipArchive::new(Cursor::new(self.zip.as_slice())).map_err(|e| corrupt(format!("zip: {e}")))?;
         let mut out = ZipWriter::new(Cursor::new(Vec::new()));
         let zerr = |e: zip::result::ZipError| corrupt(format!("zip: {e}"));
         for i in 0..archive.len() {
             let entry = archive.by_index_raw(i).map_err(zerr)?;
-            if entry.name().is_ok_and(|n| n == LOG) {
+            let name = entry.name().map(|n| n.into_owned()).unwrap_or_default();
+            let fresh = match (name.as_str(), &self.signer) {
+                (LOG, _) => Some(self.doc.data.clone()),
+                (SIGNATURES, Some(keys)) => Some(keys.sign(&self.doc.data).into_bytes()),
+                _ => None,
+            };
+            if let Some(content) = fresh {
                 let method = match entry.compression() {
                     CompressionMethod::Stored => CompressionMethod::Stored,
                     _ => CompressionMethod::Deflated,
@@ -179,8 +209,8 @@ impl SaveDoc for RenpySave {
                     opts = opts.last_modified_time(t);
                 }
                 drop(entry);
-                out.start_file(LOG, opts).map_err(zerr)?;
-                out.write_all(&self.doc.data)?;
+                out.start_file(name, opts).map_err(zerr)?;
+                out.write_all(&content)?;
             } else {
                 out.raw_copy_file(entry).map_err(zerr)?;
             }
@@ -218,14 +248,21 @@ impl SaveDoc for RenpySave {
 pub struct RenpyPersistentFormat;
 
 pub struct RenpyPersistent {
+    raw: Vec<u8>,
+    data: Vec<u8>,
     doc: PickleDoc,
     info: DocInfo,
+    signed: bool,
+    signer: Option<Keys>,
 }
 
-fn inflate(bytes: &[u8]) -> Option<Vec<u8>> {
+/// Inflates the zlib stream and returns it with whatever follows it, which is
+/// where Ren'Py 8.1 and later put the signatures.
+fn inflate(bytes: &[u8]) -> Option<(Vec<u8>, &[u8])> {
     let mut out = Vec::new();
-    flate2::read::ZlibDecoder::new(bytes).read_to_end(&mut out).ok()?;
-    Some(out)
+    let mut dec = flate2::bufread::ZlibDecoder::new(bytes);
+    dec.read_to_end(&mut out).ok()?;
+    Some((out, dec.into_inner()))
 }
 
 impl SaveFormat for RenpyPersistentFormat {
@@ -236,20 +273,30 @@ impl SaveFormat for RenpyPersistentFormat {
     fn detect(&self, path: &Path, bytes: &[u8]) -> bool {
         crate::file_name(path).starts_with("persistent")
             && bytes.first() == Some(&0x78)
-            && inflate(bytes).is_some_and(|d| Pickle::parse(&d).is_ok())
+            && inflate(bytes).is_some_and(|(d, _)| Pickle::parse(&d).is_ok())
     }
 
-    fn read(&self, _ctx: &ReadContext, bytes: &[u8]) -> Result<Box<dyn SaveDoc>> {
-        let data = inflate(bytes).ok_or_else(|| corrupt("persistent data does not decompress"))?;
-        let doc = PickleDoc::new(data, "persistent", persistent_tree)?;
+    fn read(&self, ctx: &ReadContext, bytes: &[u8]) -> Result<Box<dyn SaveDoc>> {
+        let (data, rest) = inflate(bytes).ok_or_else(|| corrupt("persistent data does not decompress"))?;
+        let signatures = String::from_utf8_lossy(rest);
+        let (trust, signer) = signing(ctx.keys, &data, &signatures);
+        let signed = trust != Trust::Unsigned;
+        let doc = PickleDoc::new(data.clone(), "persistent", persistent_tree)?;
+        let signature = match (signed, &signer) {
+            (false, _) => Signing::None,
+            (true, Some(_)) => Signing::Renewed,
+            (true, None) if ctx.keys.is_none() => Signing::Nokey,
+            (true, None) => Signing::Kept,
+        };
         let info = DocInfo {
             format: "renpy-persistent",
             engine: "Ren'Py".into(),
             container: format!("zlib / pickle {}", doc.pickle.proto),
             game_title: None,
             notes: Vec::new(),
+            signature,
         };
-        Ok(Box::new(RenpyPersistent { doc, info }))
+        Ok(Box::new(RenpyPersistent { raw: bytes.to_vec(), data, doc, info, signed, signer }))
     }
 }
 
@@ -266,13 +313,30 @@ impl SaveDoc for RenpyPersistent {
         self.doc.set_value(path, value)
     }
 
+    /// Compressed at level 3 like Ren'Py, with fresh signatures when the
+    /// player's key signed the original. An unedited file comes back unchanged.
     fn to_bytes(&self) -> Result<Vec<u8>> {
-        let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        if self.doc.data == self.data {
+            return Ok(self.raw.clone());
+        }
+        let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(3));
         enc.write_all(&self.doc.data)?;
-        Ok(enc.finish()?)
+        let mut out = enc.finish()?;
+        if let Some(keys) = &self.signer {
+            out.extend_from_slice(keys.sign(&self.doc.data).as_bytes());
+        }
+        Ok(out)
     }
 
     fn payload(&self) -> Vec<u8> {
         self.doc.data.clone()
+    }
+
+    /// The game discards persistent data whose signature does not check out, so
+    /// a signed file Emend cannot sign again must stay as it is.
+    fn locked(&self) -> Option<String> {
+        (self.signed && self.signer.is_none()).then(|| {
+            "This persistent file is signed by a key Emend does not have, so the game would discard an edited copy.".into()
+        })
     }
 }

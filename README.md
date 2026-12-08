@@ -28,6 +28,11 @@ compares. A save that fails opens read-only.
 - Before a write: the file must be unchanged on disk since it was opened, and a backup is taken.
 - The write goes to a temporary file that is swapped in, then read back. If anything other than
   the edited values changed, the original is put back.
+- Ren'Py 7.6 and 8.1+ sign saves and persistent data with the player's key in
+  `RenPy/tokens/security_keys.txt`. Emend signs an edited file again only when that key
+  already trusted the original, so the game loads it without asking. A save signed by someone
+  else keeps its old signature and the game still asks first. A signed persistent file Emend
+  cannot sign again opens read-only, because the game would discard it.
 - No network access, no telemetry, no account.
 
 ## Layout

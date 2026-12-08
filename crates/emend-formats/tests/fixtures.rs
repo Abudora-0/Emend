@@ -76,7 +76,7 @@ fn every_fixture_round_trips() {
 fn renpy8_save() {
     let (_, doc) = load("renpy8/game/saves/1-1-LT1.save");
     assert_eq!(doc.info().engine, "Ren'Py 8");
-    assert!(doc.info().notes.iter().any(|n| n.contains("signed")));
+    assert_ne!(doc.info().signature, emend_formats::Signing::None);
     assert!(doc.thumbnail().is_some());
     let t = doc.tree();
     assert_eq!(t.find("store/gold").unwrap().value, Some(Value::Int(12400)));

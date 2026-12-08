@@ -12,3 +12,6 @@ thiserror.workspace = true
 flate2 = "1"
 lz-str = "0.2"
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
+sha1 = "0.10"
+base64 = "0.22"

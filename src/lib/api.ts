@@ -15,7 +15,8 @@ export interface Variable {
   meta: string | null; origin: Origin | null; lens: Lens; confidence: number; leaning: Lens;
   group: string | null; reasons: Reason[];
 }
-export interface DocInfo { format: string; engine: string; container: string; game_title: string | null; notes: string[] }
+export type Signing = "none" | "renewed" | "kept" | "nokey";
+export interface DocInfo { format: string; engine: string; container: string; game_title: string | null; notes: string[]; signature: Signing }
 export interface OpenOut {
   session: number; path: string; file_name: string; slot: string; size: number; game: Game; info: DocInfo;
   read_only: string | null; variables: Variable[]; running: string | null;

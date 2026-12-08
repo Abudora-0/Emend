@@ -161,6 +161,7 @@ impl SaveFormat for RpgMakerFormat {
             },
             game_title: names.title.clone(),
             notes,
+            signature: crate::Signing::None,
         };
         Ok(Box::new(RpgMakerSave { flavor, doc, names, info }))
     }

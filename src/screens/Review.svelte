@@ -131,6 +131,24 @@
         <span class="dot ok"></span>
         <div><div class="t">Backup first</div><div class="d">{mode === "copy" ? "Writing a new file, so the original stays as it is." : `${doc.file_name}, ${bytes(doc.size)}, kept in the restore list.`}</div></div>
       </div>
+      {#if doc.info.signature === "renewed"}
+        <div class="item">
+          <span class="dot ok"></span>
+          <div><div class="t">Signed again</div><div class="d">Emend signs the save with your Ren'Py key, so the game loads it without asking.</div></div>
+        </div>
+      {:else if doc.info.signature !== "none"}
+        <div class="item">
+          <span class="dot bad"></span>
+          <div>
+            <div class="t">The game will ask to trust it</div>
+            <div class="d">
+              {doc.info.signature === "kept"
+                ? "This save is signed by a key your Ren'Py does not trust, such as another player's. The old signature is kept, so the game asks before loading it, as it would for the original."
+                : "This save is signed, but your Ren'Py key file was not found. The game will ask before loading it."}
+            </div>
+          </div>
+        </div>
+      {/if}
       <div class="item">
         <span class="dot" class:ok={!doc.running} class:bad={!!doc.running}></span>
         <div>

@@ -366,6 +366,7 @@ impl SaveFormat for JsonFormat {
             container: "plain JSON".into(),
             game_title: None,
             notes: Vec::new(),
+            signature: crate::Signing::None,
         };
         Ok(Box::new(GenericJson { doc, info }))
     }

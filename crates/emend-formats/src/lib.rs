@@ -4,6 +4,7 @@
 mod json;
 mod pickle;
 mod renpy;
+pub mod renpy_sign;
 mod rpgmaker;
 
 use emend_tree::{Tree, Value, ValueError};
@@ -44,8 +45,24 @@ pub struct DocInfo {
     pub container: String,
     /// Title the game gives itself, when the save or game folder says.
     pub game_title: Option<String>,
-    /// Things the user should know before writing, such as a signature warning.
+    /// Things the user should know before writing.
     pub notes: Vec<String>,
+    pub signature: Signing,
+}
+
+/// What happens to a save's signature when it is written.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Signing {
+    /// The format has no signature, or this file carries none.
+    #[default]
+    None,
+    /// Signed again with the player's own key.
+    Renewed,
+    /// Signed by a key the player does not trust; the old signature is kept.
+    Kept,
+    /// Signed, but the player's key file was not found.
+    Nokey,
 }
 
 pub trait SaveDoc: Send + Sync {
@@ -60,10 +77,17 @@ pub trait SaveDoc: Send + Sync {
     fn thumbnail(&self) -> Option<Vec<u8>> {
         None
     }
+    /// Why the document must not be written, when writing would lose something
+    /// the game depends on.
+    fn locked(&self) -> Option<String> {
+        None
+    }
 }
 
 pub struct ReadContext<'a> {
     pub path: &'a Path,
+    /// The player's Ren'Py save token keys, used to check and re-sign saves.
+    pub keys: Option<&'a renpy_sign::Keys>,
 }
 
 pub trait SaveFormat: Sync {
@@ -87,8 +111,15 @@ pub fn detect(path: &Path, bytes: &[u8]) -> Option<&'static dyn SaveFormat> {
     FORMATS.iter().copied().find(|f| f.detect(path, bytes))
 }
 
-/// Opens a save from its bytes, refusing anything no format recognises.
+/// Opens a save from its bytes, refusing anything no format recognises. Ren'Py
+/// files are checked against this user's save token keys.
 pub fn open(path: &Path, bytes: &[u8]) -> Result<Box<dyn SaveDoc>> {
+    let keys = detect(path, bytes).filter(|f| f.id().starts_with("renpy")).and_then(|_| renpy_sign::Keys::user());
+    open_with(path, bytes, keys.as_ref())
+}
+
+/// [`open`] with explicit Ren'Py keys, or none.
+pub fn open_with(path: &Path, bytes: &[u8], keys: Option<&renpy_sign::Keys>) -> Result<Box<dyn SaveDoc>> {
     let Some(format) = detect(path, bytes) else {
         return Err(if looks_encrypted(bytes) {
             FormatError::Unsupported("the file looks encrypted or compressed in an unknown way".into())
@@ -96,12 +127,15 @@ pub fn open(path: &Path, bytes: &[u8]) -> Result<Box<dyn SaveDoc>> {
             FormatError::Unknown
         });
     };
-    format.read(&ReadContext { path }, bytes)
+    format.read(&ReadContext { path, keys }, bytes)
 }
 
 /// The round-trip gate: write the unedited document and read it back. The payload
 /// must come out identical, or the save may only be opened read-only.
 pub fn verify_roundtrip(path: &Path, doc: &dyn SaveDoc) -> std::result::Result<(), String> {
+    if let Some(why) = doc.locked() {
+        return Err(why);
+    }
     let written = doc.to_bytes().map_err(|e| format!("could not re-serialize: {e}"))?;
     let again = open(path, &written).map_err(|e| format!("re-serialized file does not parse: {e}"))?;
     if again.payload() != doc.payload() {

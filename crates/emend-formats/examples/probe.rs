@@ -32,6 +32,7 @@ fn main() {
                     gate.map(|_| "gate ok").unwrap_or_else(|e| Box::leak(e.into_boxed_str())),
                     t.elapsed().as_millis()
                 );
+                println!("    signature: {:?}", doc.info().signature);
             }
             Err(e) => println!("{:?} ERROR {e}", p.file_name().unwrap()),
         }
