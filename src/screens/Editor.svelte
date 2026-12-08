@@ -84,11 +84,26 @@
     }
   }
 
+  const MAX_CHIPS = 7;
+
+  /** The newest saves, always including the one that is open. */
+  const slotChips = $derived.by(() => {
+    const first = siblings.slice(0, MAX_CHIPS);
+    const current = siblings.find((s) => s.path === doc?.path);
+    if (current && !first.includes(current)) first[first.length - 1] = current;
+    return first;
+  });
+
+  /** A short chip label: "3", "2-3", "A1", "Q2", "P", or the custom name. */
   function siblingLabel(s: SaveEntry) {
-    const m = s.slot.match(/(\d+)$/);
-    if (s.slot.startsWith("Slot") && m) return m[1];
-    const page = s.slot.match(/^Page (\d+), slot (\d+)$/);
-    return page ? `${page[1]}-${page[2]}` : s.slot.split(" ")[0];
+    const slot = s.slot.replace(/ \([^)]*\)$/, "");
+    let m: RegExpMatchArray | null;
+    if ((m = slot.match(/^Slot (\d+)$/))) return m[1];
+    if ((m = slot.match(/^Page (\d+), slot (\d+)$/))) return `${m[1]}-${m[2]}`;
+    if ((m = slot.match(/^(Auto|Quick|Reload) (\d+)$/))) return `${m[1][0]}${m[2]}`;
+    if (slot === "Persistent data") return "P";
+    if (slot === "Autosave") return "A";
+    return slot;
   }
 </script>
 
@@ -109,7 +124,7 @@
     </div>
     {#if siblings.length > 1}
       <div class="slots" aria-label="Other saves of this game">
-        {#each siblings.slice(0, 9) as s (s.path)}
+        {#each slotChips as s (s.path)}
           <button
             class="slot"
             class:on={s.path === doc.path}
@@ -118,6 +133,10 @@
             aria-current={s.path === doc.path ? "true" : undefined}
             onclick={() => s.path !== doc.path && app.open(s.path)}>{siblingLabel(s)}</button>
         {/each}
+        {#if siblings.length > slotChips.length}
+          <button class="slot more" title="See all {siblings.length} saves in the Library" onclick={() => (app.screen = "library")}
+            >+{siblings.length - slotChips.length}</button>
+        {/if}
       </div>
     {/if}
     {#if doc.read_only}<span class="pill ro" title={doc.read_only}>Read only</span>{/if}
@@ -181,11 +200,13 @@
   .empty .btn { margin-top: 12px; }
   .sub { height: 56px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 22px; border-bottom: 1px solid var(--line); }
   .tile { width: 34px; height: 34px; flex: none; border-radius: 10px; background: linear-gradient(135deg, #343c5e, #232943); border: 1px solid #3c4568; display: grid; place-items: center; font-weight: 700; font-size: 15px; color: var(--text-soft); }
-  .title { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+  .title { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; max-width: 300px; flex-shrink: 0; }
+  .title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .h { font-weight: 700; font-size: 16px; }
   .title .mono { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .slots { display: flex; gap: 4px; margin-left: 8px; }
-  .slot { min-width: 28px; height: 28px; padding: 0 6px; border-radius: 8px; display: grid; place-items: center; font-family: var(--mono); font-size: 12px; color: var(--muted); border: 1px solid var(--line); background: none; }
+  .slots { display: flex; gap: 4px; margin-left: 8px; min-width: 0; overflow: hidden; }
+  .slot { flex: none; min-width: 28px; max-width: 120px; height: 28px; padding: 0 7px; border-radius: 8px; font-family: var(--mono); font-size: 12px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); border: 1px solid var(--line); background: none; }
+  .slot.more { border-style: dashed; }
   .slot:hover { color: var(--text); border-color: var(--line-strong); }
   .slot.on { color: var(--bone); border-color: var(--bone); background: rgba(236, 232, 220, 0.1); font-weight: 500; }
   .ro { color: var(--butter); background: var(--butter-wash); }

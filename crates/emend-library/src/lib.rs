@@ -39,18 +39,15 @@ pub fn slot_name(file_name: &str) -> String {
     if file_name == "persistent" {
         return "Persistent data".into();
     }
-    // Ren'Py: 1-3-LT1, auto-2-LT1, quick-1-LT1
-    let parts: Vec<&str> = stem.split('-').collect();
-    if parts.len() >= 2 {
-        let n = parts[1];
-        match parts[0] {
-            "auto" => return format!("Auto {n}"),
-            "quick" => return format!("Quick {n}"),
-            "_reload" => return format!("Reload {n}"),
-            page if page.chars().all(|c| c.is_ascii_digit()) => {
-                return if page == "1" { format!("Slot {n}") } else { format!("Page {page}, slot {n}") };
-            }
-            _ => {}
+    // Ren'Py: 1-3-LT1, auto-2-LT1, quick-1-LT1. Some games put their own prefix
+    // in front, as in b1-auto-1-LT1.
+    let slot = stem.rsplit_once("-LT").filter(|(_, v)| digits(v)).map_or(stem, |(s, _)| s);
+    if let Some(name) = renpy_slot(slot) {
+        return name;
+    }
+    if let Some((prefix, rest)) = slot.split_once('-') {
+        if let Some(name) = renpy_slot(rest) {
+            return format!("{name} ({prefix})");
         }
     }
     // RPG Maker: file3, file0 (MZ autosave), global, config
@@ -63,7 +60,27 @@ pub fn slot_name(file_name: &str) -> String {
     if let Some(n) = stem.strip_prefix("file").filter(|n| n.chars().all(|c| c.is_ascii_digit()) && !n.is_empty()) {
         return format!("Slot {n}");
     }
-    stem.to_string()
+    slot.to_string()
+}
+
+fn digits(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// A Ren'Py slot name without prefix or suffix: `1-3`, `auto-2`, `quick-1`.
+fn renpy_slot(slot: &str) -> Option<String> {
+    let (page, n) = slot.split_once('-')?;
+    if !digits(n) {
+        return None;
+    }
+    Some(match page {
+        "auto" => format!("Auto {n}"),
+        "quick" => format!("Quick {n}"),
+        "_reload" => format!("Reload {n}"),
+        "1" => format!("Slot {n}"),
+        p if digits(p) => format!("Page {p}, slot {n}"),
+        _ => return None,
+    })
 }
 
 /// "MidnightOrchard-1712345" reads as "Midnight Orchard".
@@ -235,6 +252,11 @@ mod tests {
         assert_eq!(slot_name("file3.rpgsave"), "Slot 3");
         assert_eq!(slot_name("file0.rmmzsave"), "Autosave");
         assert_eq!(slot_name("persistent"), "Persistent data");
+        assert_eq!(slot_name("b1-auto-10-LT1.save"), "Auto 10 (b1)");
+        assert_eq!(slot_name("b1-2-3-LT1.save"), "Page 2, slot 3 (b1)");
+        assert_eq!(slot_name("b1-1-4-LT1.save"), "Slot 4 (b1)");
+        assert_eq!(slot_name("b1_gallery_ch01d01_s03b-LT1.save"), "b1_gallery_ch01d01_s03b");
+        assert_eq!(slot_name("my-notes.save"), "my-notes");
     }
 
     #[test]
