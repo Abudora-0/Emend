@@ -89,7 +89,7 @@ fn decode_mv(bytes: &[u8]) -> Option<String> {
 /// does it: up to a multiple of four.
 fn encode_mv(json: &str) -> Vec<u8> {
     let mut out = lz_str::compress_to_base64(json).trim_end_matches('=').to_string();
-    while out.len() % 4 != 0 {
+    while !out.len().is_multiple_of(4) {
         out.push('=');
     }
     out.into_bytes()

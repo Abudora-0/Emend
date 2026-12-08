@@ -124,7 +124,7 @@ pub fn saves_in(dir: &Path) -> Vec<SaveEntry> {
             Some(SaveEntry { slot: slot_name(&file_name), modified: modified(&meta), size: meta.len(), file_name, path })
         })
         .collect();
-    out.sort_by(|a, b| b.modified.cmp(&a.modified));
+    out.sort_by_key(|s| std::cmp::Reverse(s.modified));
     out
 }
 
@@ -217,7 +217,7 @@ pub fn scan(folders: &[PathBuf]) -> Vec<Game> {
     for f in folders {
         scan_folder(f, 3, &mut out);
     }
-    out.sort_by(|a, b| b.last_played.cmp(&a.last_played));
+    out.sort_by_key(|g| std::cmp::Reverse(g.last_played));
     out.dedup_by(|a, b| a.save_dir == b.save_dir);
     out
 }

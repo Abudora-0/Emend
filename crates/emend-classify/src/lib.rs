@@ -329,7 +329,7 @@ pub fn classify(tree: &Tree, engine: &str, opts: &Options) -> HashMap<String, Gu
         if v.reasons.is_empty() {
             v.reasons.push(Reason { layer: Layer::NameTokens, lens: Lens::Unsorted, text: "no name signal".into() });
         }
-        v.reasons.sort_by(|a, b| (a.lens != leaning).cmp(&(b.lens != leaning)));
+        v.reasons.sort_by_key(|r| r.lens != leaning);
         out.insert(n.path.clone(), Guess { lens, confidence, leaning, group, reasons: v.reasons });
     }
     out

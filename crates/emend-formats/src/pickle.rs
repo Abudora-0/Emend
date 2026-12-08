@@ -542,13 +542,13 @@ impl<'a> Vm<'a> {
         std::str::from_utf8(self.line()?).map_err(|_| corrupt("pickle line is not text"))
     }
 
-    fn new(&mut self, o: PObj) -> Id {
+    fn alloc(&mut self, o: PObj) -> Id {
         self.objs.push(o);
         self.objs.len() - 1
     }
 
     fn push(&mut self, o: PObj) {
-        let id = self.new(o);
+        let id = self.alloc(o);
         self.stack.push(Slot::Obj(id));
     }
 
@@ -621,7 +621,7 @@ impl<'a> Vm<'a> {
     }
 
     fn set_items(&mut self, target: Id, flat: Vec<Id>) -> Result<()> {
-        if flat.len() % 2 != 0 {
+        if !flat.len().is_multiple_of(2) {
             return Err(corrupt("odd number of dict items"));
         }
         let pairs = flat.chunks(2).map(|c| (c[0], c[1]));
@@ -825,7 +825,7 @@ impl<'a> Vm<'a> {
                 EMPTY_DICT => self.push(PObj::Dict(Vec::new())),
                 DICT => {
                     let flat = self.pop_mark()?;
-                    let id = self.new(PObj::Dict(Vec::new()));
+                    let id = self.alloc(PObj::Dict(Vec::new()));
                     self.set_items(id, flat)?;
                     self.stack.push(Slot::Obj(id));
                 }
@@ -884,7 +884,7 @@ impl<'a> Vm<'a> {
                     let m = self.line_str()?.to_string();
                     let n = self.line_str()?.to_string();
                     let args = self.pop_mark()?;
-                    let args = self.new(PObj::Tuple(args));
+                    let args = self.alloc(PObj::Tuple(args));
                     self.push(PObj::Inst {
                         class: format!("{m}.{n}"),
                         args: Some(args),
@@ -900,7 +900,7 @@ impl<'a> Vm<'a> {
                     }
                     let cls = items.remove(0);
                     let class = self.global_name(cls);
-                    let args = self.new(PObj::Tuple(items));
+                    let args = self.alloc(PObj::Tuple(items));
                     self.push(PObj::Inst { class, args: Some(args), state: None, items: Vec::new(), entries: Vec::new() });
                 }
                 BUILD => {
