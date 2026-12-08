@@ -95,15 +95,36 @@ pub fn backup(backups: &Path, game: &str, source: &Path) -> io::Result<PathBuf> 
     fs::create_dir_all(&dir)?;
     let slot = sanitize(&source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
     let base = format!("{}-{slot}", stamp(SystemTime::now()));
-    let mut path = dir.join(&base);
-    let mut n = 1;
-    while path.exists() {
-        n += 1;
-        path = dir.join(format!("{base}.{n}"));
-    }
+    // Count up from the highest copy made this second, never into a gap a prune
+    // left, so the newest copy always sorts first.
+    let last = fs::read_dir(&dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            match order_key(&name) {
+                (b, n) if b == base => Some(n),
+                _ => None,
+            }
+        })
+        .max();
+    let path = match last {
+        None => dir.join(&base),
+        Some(n) => dir.join(format!("{base}.{}", n + 1)),
+    };
     fs::copy(source, &path)?;
     fs::write(sidecar(&path), source.to_string_lossy().as_bytes())?;
     Ok(path)
+}
+
+/// Splits a backup name into its base and copy number: `x.save.3` is (`x.save`, 3)
+/// and `x.save` is (`x.save`, 1).
+fn order_key(name: &str) -> (&str, u32) {
+    match name.rsplit_once('.') {
+        Some((base, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => (base, n.parse().unwrap_or(1)),
+        _ => (name, 1),
+    }
 }
 
 fn sidecar(backup: &Path) -> PathBuf {
@@ -133,16 +154,47 @@ pub fn list_backups(backups: &Path) -> Vec<Backup> {
             out.push(Backup { path, source: source.into(), game: game.clone(), created, size: meta.len() });
         }
     }
-    out.sort_by(|a, b| b.path.file_name().cmp(&a.path.file_name()));
+    // Newest first: names start with a UTC stamp, then the copy number breaks ties.
+    out.sort_by_cached_key(|b| {
+        let name = b.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let (base, n) = order_key(&name);
+        std::cmp::Reverse((base.to_string(), n))
+    });
     out
 }
 
+/// Deletes the restore points of `source` beyond the newest `keep`. A `keep` of 0
+/// keeps them all. Returns how many were deleted.
+pub fn prune(backups: &Path, source: &Path, keep: usize) -> io::Result<usize> {
+    if keep == 0 {
+        return Ok(0);
+    }
+    // list_backups is newest first.
+    let old: Vec<Backup> = list_backups(backups).into_iter().filter(|b| b.source == source).skip(keep).collect();
+    for b in &old {
+        fs::remove_file(&b.path)?;
+        let _ = fs::remove_file(sidecar(&b.path));
+        if let Some(dir) = b.path.parent() {
+            // Only succeeds once the game folder is empty.
+            let _ = fs::remove_dir(dir);
+        }
+    }
+    Ok(old.len())
+}
+
+/// [`prune`] for every save that has restore points.
+pub fn prune_all(backups: &Path, keep: usize) -> io::Result<usize> {
+    let sources: HashSet<PathBuf> = list_backups(backups).into_iter().map(|b| b.source).collect();
+    sources.iter().try_fold(0, |n, s| Ok(n + prune(backups, s, keep)?))
+}
+
 /// Puts a backup back over its source. The current file is backed up first, so a
-/// restore can itself be undone.
-pub fn restore(backups: &Path, b: &Backup) -> io::Result<Option<PathBuf>> {
+/// restore can itself be undone; then old restore points beyond `keep` go.
+pub fn restore(backups: &Path, b: &Backup, keep: usize) -> io::Result<Option<PathBuf>> {
     let bytes = fs::read(&b.path)?;
     let undo = if b.source.exists() { Some(backup(backups, &b.game, &b.source)?) } else { None };
     atomic_write(&b.source, &bytes)?;
+    prune(backups, &b.source, keep)?;
     Ok(undo)
 }
 
@@ -155,6 +207,8 @@ pub struct WritePlan<'a> {
     /// Fingerprint of the bytes the editor loaded.
     pub opened: u64,
     pub edits: &'a [SetValue],
+    /// Restore points to keep per save after a successful write; 0 keeps all.
+    pub keep: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -217,7 +271,11 @@ pub fn write_save(plan: &WritePlan) -> Result<WriteReport, SafeError> {
     })();
 
     match check {
-        Ok(changed) => Ok(WriteReport { target: plan.target.into(), backup, changed, size: bytes.len() as u64 }),
+        Ok(changed) => {
+            // Never fail a finished write over cleanup.
+            let _ = prune(plan.backups, plan.target, plan.keep);
+            Ok(WriteReport { target: plan.target.into(), backup, changed, size: bytes.len() as u64 })
+        }
         Err(why) => {
             match &backup {
                 Some(b) => atomic_write(plan.target, &fs::read(b)?)?,
@@ -274,7 +332,7 @@ mod tests {
         fs::write(&save, br#"{"gold": 5, "day": 2}"#).unwrap();
         let opened = fingerprint(&fs::read(&save).unwrap());
         let edits = [SetValue { path: "gold".into(), value: Value::Int(900) }];
-        let plan = WritePlan { source: &save, target: &save, backups: &d.join("backups"), game: "Test", opened, edits: &edits };
+        let plan = WritePlan { source: &save, target: &save, backups: &d.join("backups"), game: "Test", opened, edits: &edits, keep: 0 };
         let report = write_save(&plan).unwrap();
         assert_eq!(fs::read_to_string(&save).unwrap(), r#"{"gold": 900, "day": 2}"#);
         assert_eq!(report.changed, ["gold"]);
@@ -287,9 +345,38 @@ mod tests {
         // The file moved on since we opened it: refuse.
         assert!(matches!(write_save(&plan), Err(SafeError::ChangedOnDisk)));
 
-        restore(&d.join("backups"), &list[0]).unwrap();
+        restore(&d.join("backups"), &list[0], 0).unwrap();
         assert_eq!(fs::read_to_string(&save).unwrap(), r#"{"gold": 5, "day": 2}"#);
         assert_eq!(list_backups(&d.join("backups")).len(), 2);
+    }
+
+    #[test]
+    fn keeps_only_the_newest_restore_points() {
+        let d = scratch("prune");
+        let bk = d.join("backups");
+        let save = d.join("progress.json");
+        let other = d.join("other.json");
+        fs::write(&other, b"{}").unwrap();
+        backup(&bk, "Test", &other).unwrap();
+        for gold in 0..5 {
+            fs::write(&save, format!(r#"{{"gold": {gold}}}"#)).unwrap();
+            let opened = fingerprint(&fs::read(&save).unwrap());
+            let edits = [SetValue { path: "gold".into(), value: Value::Int(100 + gold) }];
+            let plan = WritePlan { source: &save, target: &save, backups: &bk, game: "Test", opened, edits: &edits, keep: 3 };
+            write_save(&plan).unwrap();
+        }
+        let left: Vec<String> = list_backups(&bk)
+            .iter()
+            .filter(|b| b.source == save)
+            .map(|b| fs::read_to_string(&b.path).unwrap())
+            .collect();
+        assert_eq!(left, [r#"{"gold": 4}"#, r#"{"gold": 3}"#, r#"{"gold": 2}"#]);
+        assert!(!list_backups(&bk).iter().any(|b| fs::metadata(sidecar(&b.path)).is_err()));
+
+        // Lowering the limit applies to every save; the other save keeps its one.
+        assert_eq!(prune_all(&bk, 1).unwrap(), 2);
+        assert_eq!(list_backups(&bk).len(), 2);
+        assert_eq!(prune_all(&bk, 0).unwrap(), 0);
     }
 
     #[test]
@@ -300,7 +387,7 @@ mod tests {
         fs::write(&save, br#"{"gold": 5}"#).unwrap();
         let opened = fingerprint(&fs::read(&save).unwrap());
         let edits = [SetValue { path: "gold".into(), value: Value::Int(7) }];
-        let plan = WritePlan { source: &save, target: &copy, backups: &d.join("bk"), game: "T", opened, edits: &edits };
+        let plan = WritePlan { source: &save, target: &copy, backups: &d.join("bk"), game: "T", opened, edits: &edits, keep: 0 };
         let report = write_save(&plan).unwrap();
         assert!(report.backup.is_none());
         assert_eq!(fs::read_to_string(&save).unwrap(), r#"{"gold": 5}"#);

@@ -6,7 +6,7 @@ export type Layer = "Profile" | "GameNames" | "NameTokens" | "ValueShape" | "Gro
 
 export interface SaveEntry { path: string; file_name: string; slot: string; modified: number; size: number }
 export interface Game { name: string; engine: string; save_dir: string; game_dir: string | null; saves: SaveEntry[]; last_played: number }
-export interface LibraryOut { games: Game[]; folders: string[]; backup_count: number; backup_bytes: number; last_save: string | null }
+export interface LibraryOut { games: Game[]; folders: string[]; backup_count: number; backup_bytes: number; backup_keep: number; last_save: string | null }
 export interface Health { status: "healthy" | "readonly" | "unsupported"; detail: string | null; engine: string | null; thumbnail: string | null }
 export interface Reason { layer: Layer; lens: Lens; text: string }
 export interface Origin { file: string; start: number; end: number }
@@ -37,6 +37,7 @@ export const api = {
     invoke<{ report: WriteReport; reopened: OpenOut }>("write_save", { session, edits, target }),
   backups: () => invoke<Backup[]>("backups"),
   restoreBackup: (path: string) => invoke<string | null>("restore_backup", { path }),
+  setBackupKeep: (keep: number) => invoke<LibraryOut>("set_backup_keep", { keep }),
   launchPath: () => invoke<string | null>("launch_path"),
   siblingSaves: (session: number) => invoke<SaveEntry[]>("sibling_saves", { session }),
 };

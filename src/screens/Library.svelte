@@ -54,6 +54,40 @@
     restoreOpen = true;
   }
 
+  const KEEP_CHOICES = [3, 10, 25, 0];
+  const keep = $derived(app.library?.backup_keep ?? 10);
+
+  /** How many restore points a limit of `limit` per save would delete. */
+  function extra(limit: number) {
+    if (!limit) return 0;
+    const per = new Map<string, number>();
+    for (const b of restorePoints) per.set(b.source, (per.get(b.source) ?? 0) + 1);
+    return [...per.values()].reduce((n, c) => n + Math.max(0, c - limit), 0);
+  }
+
+  async function setKeep(limit: number) {
+    if (limit === keep) return;
+    const gone = extra(limit);
+    if (
+      gone &&
+      !(await app.ask(
+        "Delete old restore points?",
+        `Keeping the newest ${limit} per save deletes ${gone} older restore point${gone === 1 ? "" : "s"}. This cannot be undone.`,
+        "Delete",
+        true,
+      ))
+    ) {
+      return;
+    }
+    try {
+      app.library = await api.setBackupKeep(limit);
+      restorePoints = await api.backups();
+      if (gone) app.notify("ok", `Deleted ${gone} old restore point${gone === 1 ? "" : "s"}.`);
+    } catch (e) {
+      app.notify("error", errorText(e));
+    }
+  }
+
   async function restore(b: Backup) {
     const name = b.source.split(/[\\/]/).pop();
     const text = `This restore point replaces ${name}. The current file is backed up first, so this can be undone.`;
@@ -164,7 +198,10 @@
         </div>
       </div>
       <div class="foot">
-        <span>{app.library?.backup_count ?? 0} restore points kept, {bytes(app.library?.backup_bytes ?? 0)}. Backups are made before every write.</span>
+        <span>
+          {app.library?.backup_count ?? 0} restore points, {bytes(app.library?.backup_bytes ?? 0)}.
+          {keep ? `The newest ${keep} per save are kept.` : "All are kept."}
+        </span>
         <button class="link" onclick={showRestore}>Restore a backup</button>
       </div>
     </section>
@@ -190,6 +227,15 @@
         {:else}
           <p class="muted">No restore points yet. One is made before every write.</p>
         {/each}
+      </div>
+      <div class="keep">
+        <span id="keep-l">Keep per save</span>
+        <div class="seg" role="radiogroup" aria-labelledby="keep-l">
+          {#each KEEP_CHOICES as n (n)}
+            <button role="radio" aria-checked={keep === n} class:on={keep === n} onclick={() => setKeep(n)}>{n || "All"}</button>
+          {/each}
+        </div>
+        <span class="muted small">Older ones are deleted after each write.</span>
       </div>
     </div>
   </div>
@@ -247,5 +293,12 @@
   .dialog { width: 620px; max-height: 70vh; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 16px; padding: 18px 20px; gap: 14px; }
   .dialog-h { display: flex; justify-content: space-between; align-items: center; }
   .points { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+  .keep { display: flex; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
+  .keep .small { margin-left: auto; }
+  .seg { display: flex; padding: 3px; border-radius: 10px; background: var(--well); border: 1px solid var(--line); }
+  .seg button { min-width: 44px; border: 0; border-radius: 7px; padding: 5px 12px; font-family: var(--mono); font-size: 12px; background: transparent; color: var(--muted); }
+  .seg button:hover:not(.on) { color: var(--text); }
+  .seg button.on { background: var(--bone); color: var(--on-bone); font-weight: 600; }
+  .seg button:focus-visible { outline: 2px solid var(--bone); outline-offset: 1px; }
   .point { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
 </style>

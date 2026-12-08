@@ -21,10 +21,21 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-#[derive(Default, Serialize, Deserialize)]
+const DEFAULT_KEEP: usize = 10;
+
+#[derive(Serialize, Deserialize)]
+#[serde(default)]
 struct Config {
     folders: Vec<PathBuf>,
     last_save: Option<PathBuf>,
+    /// Restore points kept per save; 0 keeps all.
+    backup_keep: usize,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config { folders: Vec::new(), last_save: None, backup_keep: DEFAULT_KEEP }
+    }
 }
 
 struct Session {
@@ -60,6 +71,7 @@ struct LibraryOut {
     folders: Vec<PathBuf>,
     backup_count: usize,
     backup_bytes: u64,
+    backup_keep: usize,
     last_save: Option<PathBuf>,
 }
 
@@ -71,6 +83,7 @@ fn library_out(state: &AppState) -> LibraryOut {
         folders: cfg.folders.clone(),
         backup_count: backups.len(),
         backup_bytes: backups.iter().map(|b| b.size).sum(),
+        backup_keep: cfg.backup_keep,
         last_save: cfg.last_save.clone(),
     }
 }
@@ -316,6 +329,7 @@ async fn write_save(
         (s.path.clone(), s.fingerprint, s.game.name.clone(), set)
     };
     let target = target.unwrap_or_else(|| source.clone());
+    let keep = state.config.lock().unwrap().backup_keep;
     let report = emend_safe::write_save(&WritePlan {
         source: &source,
         target: &target,
@@ -323,6 +337,7 @@ async fn write_save(
         game: &game_name,
         opened,
         edits: &set,
+        keep,
     })
     .map_err(err)?;
     state.sessions.lock().unwrap().remove(&session);
@@ -341,7 +356,20 @@ async fn restore_backup(state: State<'_, AppState>, path: PathBuf) -> CmdResult<
         .into_iter()
         .find(|b| b.path == path)
         .ok_or("that restore point no longer exists")?;
-    emend_safe::restore(&state.backups, &b).map_err(err)
+    let keep = state.config.lock().unwrap().backup_keep;
+    emend_safe::restore(&state.backups, &b, keep).map_err(err)
+}
+
+/// Sets how many restore points each save keeps and deletes the extra ones now.
+#[tauri::command]
+async fn set_backup_keep(state: State<'_, AppState>, keep: usize) -> CmdResult<LibraryOut> {
+    {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.backup_keep = keep;
+        state.save_config(&cfg);
+    }
+    emend_safe::prune_all(&state.backups, keep).map_err(err)?;
+    Ok(library_out(&state))
 }
 
 /// A save path passed on the command line, as "Open with Emend" will do.
@@ -397,6 +425,7 @@ pub fn run() {
             write_save,
             backups,
             restore_backup,
+            set_backup_keep,
             launch_path,
             sibling_saves,
         ])
