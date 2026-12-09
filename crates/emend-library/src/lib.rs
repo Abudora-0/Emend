@@ -26,11 +26,62 @@ pub struct Game {
     pub last_played: u64,
 }
 
-const SAVE_EXTS: &[&str] = &["save", "rpgsave", "rmmzsave"];
+const SAVE_EXTS: &[&str] = &["save", "rpgsave", "rmmzsave", "nson", "sav", "savefile", "es3", "qt"];
+
+/// Files that are never saves, so they are not looked inside.
+const ASSET_EXTS: &[&str] = &[
+    "png", "jpg", "jpeg", "webp", "gif", "bmp", "mp3", "ogg", "wav", "mp4", "webm", "m4a", "ttf", "otf", "woff", "woff2", "dll",
+    "exe", "pak", "dat", "js", "css", "html", "xmp", "ico", "md5", "cache", "pma", "db", "old", "rpgmvp", "rpgmvo", "rpgmvm",
+    "txt", "log", "info", "rpa", "rpyc", "rpy", "rar", "zip", "meta", "xml", "ini", "cfg", "bak", "json", "so", "pdb",
+];
+
+fn extension(path: &Path) -> String {
+    path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
+}
+
+/// Unity games keep saves as `.json` in a folder with "save" in its name, or
+/// in a file named like `GameData.json`.
+fn json_save(path: &Path) -> bool {
+    let in_save_dir = path
+        .parent()
+        .into_iter()
+        .flat_map(Path::components)
+        .any(|c| c.as_os_str().to_string_lossy().to_ascii_lowercase().contains("save"));
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    in_save_dir || stem.contains("save") || stem.ends_with("data")
+}
 
 pub fn is_save_file(path: &Path) -> bool {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
-    SAVE_EXTS.contains(&ext.as_str()) || path.file_name().is_some_and(|n| n == "persistent")
+    let ext = extension(path);
+    SAVE_EXTS.contains(&ext.as_str())
+        || path.file_name().is_some_and(|n| n == "persistent")
+        || (ext == "json" && json_save(path))
+}
+
+/// .NET BinaryFormatter data, which games save under any extension they like.
+fn is_binary_formatter(path: &Path, size: u64) -> bool {
+    use std::io::Read;
+    if !(24..=256 * 1024 * 1024).contains(&size) || ASSET_EXTS.contains(&extension(path).as_str()) {
+        return false;
+    }
+    let mut head = [0u8; 9];
+    fs::File::open(path).and_then(|mut f| f.read_exact(&mut head)).is_ok() && head == [0, 1, 0, 0, 0, 255, 255, 255, 255]
+}
+
+/// What the saves in a folder say about the engine.
+fn engine_of(saves: &[SaveEntry]) -> &'static str {
+    let ext = |s: &SaveEntry| extension(&s.path);
+    match saves.first().map(ext).as_deref() {
+        Some("save") | Some("") if saves.iter().any(|s| s.file_name == "persistent" || s.file_name.ends_with("-LT1.save")) => "Ren'Py",
+        Some("save") => "Ren'Py",
+        Some("rpgsave") => "RPG Maker MV",
+        Some("rmmzsave") => "RPG Maker MZ",
+        Some("nson") => "Naninovel (Unity)",
+        Some("es3") => "Unity (Easy Save)",
+        Some("sav" | "savefile" | "qt" | "json") => "Other",
+        Some(_) => "Unity (.NET)",
+        None => "Unknown",
+    }
 }
 
 /// Human slot name from a save file name.
@@ -38,6 +89,9 @@ pub fn slot_name(file_name: &str) -> String {
     let stem = file_name.rsplit_once('.').map_or(file_name, |(s, _)| s);
     if file_name == "persistent" {
         return "Persistent data".into();
+    }
+    if let Some(name) = unity_slot(stem) {
+        return name;
     }
     // Ren'Py: 1-3-LT1, auto-2-LT1, quick-1-LT1. Some games put their own prefix
     // in front, as in b1-auto-1-LT1.
@@ -61,6 +115,23 @@ pub fn slot_name(file_name: &str) -> String {
         return format!("Slot {n}");
     }
     slot.to_string()
+}
+
+/// Naninovel and similar: GameSave001, QuickSave002, GlobalSave.
+fn unity_slot(stem: &str) -> Option<String> {
+    let lower = stem.to_ascii_lowercase();
+    let n = |prefix: &str| lower.strip_prefix(prefix).filter(|r| digits(r)).map(|r| r.trim_start_matches('0').to_string());
+    if let Some(r) = n("gamesave") {
+        return Some(format!("Slot {}", if r.is_empty() { "0" } else { &r }));
+    }
+    if let Some(r) = n("quicksave") {
+        return Some(format!("Quick {}", if r.is_empty() { "0" } else { &r }));
+    }
+    match lower.as_str() {
+        "globalsave" => Some("Global data".into()),
+        "settings" => Some("Settings".into()),
+        _ => None,
+    }
 }
 
 fn digits(s: &str) -> bool {
@@ -117,7 +188,7 @@ pub fn saves_in(dir: &Path) -> Vec<SaveEntry> {
         .filter_map(|e| {
             let path = e.path();
             let meta = e.metadata().ok()?;
-            if !meta.is_file() || !is_save_file(&path) {
+            if !meta.is_file() || !(is_save_file(&path) || is_binary_formatter(&path, meta.len())) {
                 return None;
             }
             let file_name = e.file_name().to_string_lossy().into_owned();
@@ -145,13 +216,55 @@ fn rpg_title(game_dir: &Path) -> Option<String> {
     v.get("gameTitle")?.as_str().map(str::to_string).filter(|s| !s.is_empty())
 }
 
+/// Folder names that say what is inside, not which game it belongs to.
+const GENERIC_DIRS: &[&str] = &["saves", "save", "savedata", "savegames", "savedir", "save dir", "naninoveldata", "data", "game"];
+
+/// "Lust Theory - [Completed]" reads as "Lust Theory".
+fn strip_tag(name: &str) -> &str {
+    match name.rfind(" - [") {
+        Some(i) if name.ends_with(']') => &name[..i],
+        _ => name,
+    }
+}
+
+/// A season, version or old/new folder such as `S3`, `v1.2` or `save v1`.
+fn looks_like_version(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    matches!(lower.as_str(), "old" | "new" | "other" | "backup" | "sub")
+        || (name.chars().count() <= 10 && lower.starts_with(['s', 'v']) && lower.chars().any(|c| c.is_ascii_digit()))
+}
+
+/// The game a save folder belongs to, named after the nearest folder that is
+/// not just `saves`. A season or version folder keeps its parent's name too.
+pub fn display_name(dir: &Path) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for a in dir.ancestors() {
+        let name = folder_name(a);
+        if name.is_empty() {
+            break;
+        }
+        if GENERIC_DIRS.contains(&name.trim().to_ascii_lowercase().as_str()) {
+            continue;
+        }
+        parts.push(name);
+        if parts.len() == 2 || !looks_like_version(&parts[0]) {
+            break;
+        }
+    }
+    if parts.is_empty() {
+        return pretty_game_name(&folder_name(dir));
+    }
+    parts.reverse();
+    parts.iter().map(|n| pretty_game_name(strip_tag(n))).collect::<Vec<_>>().join(" / ")
+}
+
 fn folder_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// Looks for known save layouts inside `root`, a few levels deep.
 fn scan_folder(root: &Path, depth: usize, out: &mut Vec<Game>) {
-    let name = || pretty_game_name(&folder_name(root));
+    let name = || display_name(root);
     let found = [
         ("game/saves", "Ren'Py"),
         ("www/save", "RPG Maker MV"),
@@ -177,12 +290,7 @@ fn scan_folder(root: &Path, depth: usize, out: &mut Vec<Game>) {
     }
     // A folder that itself holds saves.
     if let Some(g) = game(name(), "Unknown", root.to_path_buf(), None) {
-        let engine = match g.saves.first().map(|s| s.file_name.rsplit('.').next().unwrap_or("")) {
-            Some("save") | Some("persistent") => "Ren'Py",
-            Some("rpgsave") => "RPG Maker MV",
-            Some("rmmzsave") => "RPG Maker MZ",
-            _ => "Unknown",
-        };
+        let engine = engine_of(&g.saves);
         out.push(Game { engine: engine.into(), ..g });
         return;
     }
@@ -215,7 +323,7 @@ pub fn scan(folders: &[PathBuf]) -> Vec<Game> {
         }
     }
     for f in folders {
-        scan_folder(f, 3, &mut out);
+        scan_folder(f, 5, &mut out);
     }
     out.sort_by_key(|g| std::cmp::Reverse(g.last_played));
     out.dedup_by(|a, b| a.save_dir == b.save_dir);
@@ -236,12 +344,22 @@ pub fn game_for_save(path: &Path) -> Option<Game> {
     }
     let appdata = renpy_appdata();
     let engine = if appdata.as_deref().is_some_and(|a| dir.starts_with(a)) { "Ren'Py" } else { "Unknown" };
-    game(pretty_game_name(&folder_name(dir)), engine, dir.to_path_buf(), None)
+    game(display_name(dir), engine, dir.to_path_buf(), None)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn game_names_skip_generic_folders() {
+        let n = |p: &str| display_name(Path::new(p));
+        assert_eq!(n("D:/Saves/Acting Lessons - [Completed]/saves"), "Acting Lessons");
+        assert_eq!(n("D:/Saves/Lust Theory - [Completed]/S3/saves"), "Lust Theory / S3");
+        assert_eq!(n("D:/Saves/Boxman - [Completed]/Boxman/NaninovelData/Saves"), "Boxman");
+        assert_eq!(n("D:/Saves/Massage Parlor - [Completed]/save v1"), "Massage Parlor / save v1");
+        assert_eq!(n("D:/Games/Boxman/saves"), "Boxman");
+    }
 
     #[test]
     fn slot_names() {

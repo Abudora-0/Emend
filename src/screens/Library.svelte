@@ -42,7 +42,7 @@
     const file = await openDialog({
       title: "Open a save file",
       filters: [
-        { name: "Save files", extensions: ["save", "rpgsave", "rmmzsave", "json"] },
+        { name: "Save files", extensions: ["save", "rpgsave", "rmmzsave", "nson", "sav", "savefile", "json", "bak"] },
         { name: "All files", extensions: ["*"] },
       ],
     });

@@ -113,7 +113,8 @@ fn encode_mz(json: &str) -> std::io::Result<Vec<u8>> {
 }
 
 fn flavor_of(path: &Path, bytes: &[u8]) -> Option<(Flavor, String)> {
-    let looks_json = |s: &String| s.trim_start().starts_with('{');
+    // Saves are objects; the `global` file is an array.
+    let looks_json = |s: &String| s.trim_start().starts_with(['{', '[']);
     let ext = crate::extension(path);
     let order = if ext == "rmmzsave" { [Flavor::Mz, Flavor::Mv] } else { [Flavor::Mv, Flavor::Mz] };
     order.into_iter().find_map(|f| {

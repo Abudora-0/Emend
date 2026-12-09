@@ -2,12 +2,14 @@
 //! unified tree, applies `SetValue` edits and writes the file back.
 
 mod json;
+mod nrbf;
 mod pickle;
 mod renpy;
 pub mod renpy_fix;
 pub mod renpy_trace;
 pub mod renpy_sign;
 mod rpgmaker;
+mod xml;
 
 use emend_tree::{Tree, Value, ValueError};
 use serde::Serialize;
@@ -107,6 +109,10 @@ static FORMATS: &[&dyn SaveFormat] = &[
     &renpy::RenpySaveFormat,
     &renpy::RenpyPersistentFormat,
     &rpgmaker::RpgMakerFormat,
+    &json::NaninovelFormat,
+    &json::UrlJsonFormat,
+    &nrbf::NrbfFormat,
+    &xml::XmlFormat,
     &json::JsonFormat,
 ];
 
@@ -128,11 +134,7 @@ pub fn open(path: &Path, bytes: &[u8]) -> Result<Box<dyn SaveDoc>> {
 /// [`open`] with explicit Ren'Py keys, or none.
 pub fn open_with(path: &Path, bytes: &[u8], keys: Option<&renpy_sign::Keys>) -> Result<Box<dyn SaveDoc>> {
     let Some(format) = detect(path, bytes) else {
-        return Err(if looks_encrypted(bytes) {
-            FormatError::Unsupported("the file looks encrypted or compressed in an unknown way".into())
-        } else {
-            FormatError::Unknown
-        });
+        return Err(unreadable(path, bytes));
     };
     format.read(&ReadContext { path, keys }, bytes)
 }
@@ -152,6 +154,30 @@ pub fn verify_roundtrip(path: &Path, doc: &dyn SaveDoc) -> std::result::Result<(
         return Err("re-serializing changed the parsed variables".into());
     }
     Ok(())
+}
+
+/// Says why no format took the file. Saves the game encrypts with its own key
+/// cannot be read by anyone else, and the message should say so.
+fn unreadable(path: &Path, bytes: &[u8]) -> FormatError {
+    let message = if extension(path) == "es3" && (looks_encrypted(bytes) || bytes.len() < 256) {
+        "an Easy Save file encrypted with a password the game sets, which Emend cannot know"
+    } else if looks_base64(bytes) {
+        "the game stores this save as base64 text that is not a known format, so it is probably encrypted with the game's own key"
+    } else if looks_encrypted(bytes) {
+        "the file looks encrypted or compressed in a way only the game can undo"
+    } else {
+        return FormatError::Unknown;
+    };
+    FormatError::Unsupported(message.into())
+}
+
+/// Long text made only of base64 characters, after an optional byte order mark
+/// and a leading `[tag]`.
+fn looks_base64(bytes: &[u8]) -> bool {
+    let body = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes);
+    let tagged = body.strip_prefix(b"[").and_then(|b| b.iter().position(|&c| c == b']').map(|p| &b[p + 1..]));
+    let body = tagged.unwrap_or(body);
+    body.len() >= 64 && body.iter().all(|&b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'\r' | b'\n'))
 }
 
 /// Shannon entropy above 7.5 bits per byte with no known header reads as

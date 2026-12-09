@@ -27,7 +27,7 @@
   <img src="docs/banner.png" width="720" alt="Emend: strike the wrong number, write the right one">
 </p>
 
-Emend opens a Ren'Py, RPG Maker MV/MZ or plain JSON save, lists every variable it finds, and lets you change the ones you want. When you write the file back, it takes a backup first and reads the result afterwards to make sure only your edits changed.
+Emend opens a Ren'Py, RPG Maker MV/MZ, Unity or plain JSON save, lists every variable it finds, and lets you change the ones you want. When you write the file back, it takes a backup first and reads the result afterwards to make sure only your edits changed.
 
 The name comes from proofreading. To emend a text is to strike out what is wrong and write in the fix, which is also why the M in the logo is crossed out.
 
@@ -86,7 +86,13 @@ events are reported but not followed.
 | Ren'Py 6 to 8 | `*.save` (zip with a pickled `log`), `persistent` (zlib pickle) |
 | RPG Maker MV | `*.rpgsave` (LZString base64 JSON), labels from `data/System.json` |
 | RPG Maker MZ | `*.rmmzsave` (zlib JSON), labels from `data/System.json` |
-| Generic | `*.json`, `*.sav` holding JSON |
+| Naninovel (Unity) | `*.nson` (raw deflate JSON). JSON kept inside strings is opened up, and `keys`/`values` pairs are labelled |
+| Unity, .NET BinaryFormatter | any extension (`*.flirtyf`, `*.notreally`, `*.dat`), found by its header. Classes, arrays and dictionaries are shown, and numbers, booleans and strings can be edited |
+| Tyrano-style | `*.sav` holding JSON passed through `escape()` or `encodeURIComponent()` |
+| XML | `*.sav` and others, such as Unity XmlSerializer output |
+| Generic | `*.json`, `*.savefile`, `*.qt`, `*.sav` holding JSON |
+
+Some games encrypt their own saves with a key only they have (Easy Save 3 `*.es3` with a password, base64 text of random bytes, custom ciphers). Emend recognises these, says so, and leaves them alone instead of guessing.
 
 ## Safety
 

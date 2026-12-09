@@ -8,17 +8,43 @@ use std::path::Path;
 const MAX_DEPTH: usize = 256;
 const BOM: &str = "\u{feff}";
 
+/// How many layers of JSON inside strings are opened up.
+const MAX_NESTING: usize = 3;
+const MAX_NESTED_TEXT: usize = 16 * 1024 * 1024;
+
 pub struct JsonDoc {
     text: String,
     file: String,
     tree: Tree,
+    /// JSON kept inside string values, opened up so its variables can be edited.
+    inner: Vec<Nested>,
+    layer: usize,
+}
+
+/// A string value that holds a JSON document of its own.
+struct Nested {
+    /// Path of the string in this document, which the inner tree now sits at.
+    path: String,
+    doc: JsonDoc,
+    /// Where the string token is, so an edit can write the inner text back.
+    origin: Origin,
+    ascii: bool,
 }
 
 impl JsonDoc {
     /// `file` names the payload in node origins, such as `file1.rpgsave`.
     pub fn parse(text: String, file: &str) -> Result<Self> {
-        let root = Parser::new(&text, file).document()?;
-        Ok(JsonDoc { tree: Tree::new(root), text, file: file.to_string() })
+        Self::parse_layer(text, file, 0)
+    }
+
+    fn parse_layer(text: String, file: &str, layer: usize) -> Result<Self> {
+        let mut root = Parser::new(&text, file).document()?;
+        let mut inner = Vec::new();
+        if layer < MAX_NESTING {
+            open_nested(&mut root, file, layer, &mut inner);
+        }
+        label_pairs(&mut root);
+        Ok(JsonDoc { tree: Tree::new(root), text, file: file.to_string(), inner, layer })
     }
 
     pub fn text(&self) -> &str {
@@ -34,6 +60,20 @@ impl JsonDoc {
     }
 
     pub fn set_value(&mut self, path: &str, value: &Value) -> Result<()> {
+        let nested = self.inner.iter().position(|n| path.strip_prefix(n.path.as_str()).is_some_and(|r| r.starts_with('/')));
+        if let Some(i) = nested {
+            let n = &mut self.inner[i];
+            let rel = path[n.path.len() + 1..].to_string();
+            n.doc.set_value(&rel, value)?;
+            let token = quote(n.doc.text(), n.ascii);
+            let (start, end) = (n.origin.start, n.origin.end);
+            let mut text = String::with_capacity(self.text.len() + token.len());
+            text.push_str(&self.text[..start]);
+            text.push_str(&token);
+            text.push_str(&self.text[end..]);
+            *self = JsonDoc::parse_layer(text, &self.file, self.layer)?;
+            return Ok(());
+        }
         let node = self.tree.find(path).ok_or_else(|| FormatError::NoPath(path.into()))?;
         let (Some(old), Some(origin)) = (&node.value, &node.origin) else {
             return Err(FormatError::NoPath(path.into()));
@@ -47,8 +87,62 @@ impl JsonDoc {
         text.push_str(&self.text[..origin.start]);
         text.push_str(&token);
         text.push_str(&self.text[origin.end..]);
-        *self = JsonDoc::parse(text, &self.file)?;
+        *self = JsonDoc::parse_layer(text, &self.file, self.layer)?;
         Ok(())
+    }
+}
+
+/// Replaces every string that holds a JSON object or array with that
+/// document's own tree.
+fn open_nested(node: &mut Node, file: &str, layer: usize, out: &mut Vec<Nested>) {
+    if let (Some(Value::Str(s)), Some(origin)) = (&node.value, &node.origin) {
+        let t = s.trim_start();
+        if (t.starts_with('{') || t.starts_with('[')) && s.len() <= MAX_NESTED_TEXT {
+            let ascii = node.meta.as_deref() == Some("json string, ascii escapes");
+            if let Ok(doc) = JsonDoc::parse_layer(s.clone(), file, layer + 1) {
+                let path = node.path.clone();
+                let mut tree = doc.tree.root.clone();
+                reprefix(&mut tree, &path);
+                tree.meta = Some("JSON kept inside a string".into());
+                tree.origin = None;
+                out.push(Nested { path, doc, origin: origin.clone(), ascii });
+                *node = tree;
+            }
+        }
+        return;
+    }
+    for c in &mut node.children {
+        open_nested(c, file, layer, out);
+    }
+}
+
+/// Naninovel and similar frameworks store a map as two arrays, `keys` and
+/// `values`. Each value is labelled with its key so it reads as a variable.
+fn label_pairs(node: &mut Node) {
+    if node.kind == Kind::Map {
+        let keys: Option<Vec<String>> = node.children.iter().find(|c| c.name() == "keys").and_then(|k| {
+            k.children.iter().map(|c| if let Some(Value::Str(s)) = &c.value { Some(s.clone()) } else { None }).collect()
+        });
+        if let Some(keys) = keys {
+            if let Some(values) = node.children.iter_mut().find(|c| c.name() == "values" && c.kind == Kind::List) {
+                if values.children.len() == keys.len() {
+                    for (v, k) in values.children.iter_mut().zip(keys) {
+                        v.label = Some(k);
+                    }
+                }
+            }
+        }
+    }
+    for c in &mut node.children {
+        label_pairs(c);
+    }
+}
+
+/// Moves a tree whose root path is empty to sit at `prefix`.
+fn reprefix(node: &mut Node, prefix: &str) {
+    node.path = if node.path.is_empty() { prefix.to_string() } else { format!("{prefix}/{}", node.path) };
+    for c in &mut node.children {
+        reprefix(c, prefix);
     }
 }
 
@@ -390,9 +484,274 @@ impl SaveDoc for GenericJson {
     }
 }
 
+/// TyranoBuilder-style saves (`.sav`): JSON passed through JavaScript's
+/// `escape()` or `encodeURIComponent()`, so braces and quotes are `%XX`.
+pub struct UrlJsonFormat;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Escape {
+    /// `escape()`: Latin-1 as `%XX`, anything else as `%uXXXX`.
+    Legacy,
+    /// `encodeURIComponent()`: UTF-8 bytes as `%XX`.
+    Uri,
+}
+
+fn hex(bytes: &[u8]) -> Option<u32> {
+    u32::from_str_radix(std::str::from_utf8(bytes).ok()?, 16).ok()
+}
+
+fn url_decode(bytes: &[u8], mode: Escape) -> Option<String> {
+    let mut raw: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut units: Vec<u16> = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b != b'%' {
+            raw.push(b);
+            i += 1;
+        } else if mode == Escape::Legacy && bytes.get(i + 1) == Some(&b'u') {
+            units.push(hex(bytes.get(i + 2..i + 6)?)? as u16);
+            i += 6;
+            flush(&mut raw, &mut units)?;
+        } else {
+            let v = hex(bytes.get(i + 1..i + 3)?)?;
+            if mode == Escape::Legacy {
+                units.push(v as u16);
+                flush(&mut raw, &mut units)?;
+            } else {
+                raw.push(v as u8);
+            }
+            i += 3;
+        }
+    }
+    let text = String::from_utf8(raw).ok()?;
+    let t = text.trim_start();
+    (t.starts_with('{') || t.starts_with('[')).then_some(text)
+}
+
+/// Legacy escapes are UTF-16 units; a surrogate pair is held until both halves
+/// have arrived.
+fn flush(raw: &mut Vec<u8>, units: &mut Vec<u16>) -> Option<()> {
+    // A lone surrogate waits for its pair.
+    if units.len() == 1 && (0xD800..0xDC00).contains(&units[0]) {
+        return Some(());
+    }
+    let s = String::from_utf16(units).ok()?;
+    raw.extend_from_slice(s.as_bytes());
+    units.clear();
+    Some(())
+}
+
+fn url_encode(text: &str, mode: Escape) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len() * 2);
+    match mode {
+        Escape::Uri => {
+            for &b in text.as_bytes() {
+                if b.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&b) {
+                    out.push(b);
+                } else {
+                    out.extend_from_slice(format!("%{b:02X}").as_bytes());
+                }
+            }
+        }
+        Escape::Legacy => {
+            for u in text.encode_utf16() {
+                if u < 0x80 && ((u as u8).is_ascii_alphanumeric() || b"@*_+-./".contains(&(u as u8))) {
+                    out.push(u as u8);
+                } else if u < 0x100 {
+                    out.extend_from_slice(format!("%{u:02X}").as_bytes());
+                } else {
+                    out.extend_from_slice(format!("%u{u:04X}").as_bytes());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The escaping style that reproduces `bytes` exactly, with the text it holds.
+fn url_json(bytes: &[u8]) -> Option<(String, Escape)> {
+    if !(bytes.starts_with(b"%7B") || bytes.starts_with(b"%5B")) {
+        return None;
+    }
+    [Escape::Legacy, Escape::Uri].into_iter().find_map(|mode| {
+        let text = url_decode(bytes, mode)?;
+        (url_encode(&text, mode) == bytes && JsonDoc::parse(text.clone(), "").is_ok()).then_some((text, mode))
+    })
+}
+
+impl SaveFormat for UrlJsonFormat {
+    fn id(&self) -> &'static str {
+        "url-json"
+    }
+
+    fn detect(&self, _path: &Path, bytes: &[u8]) -> bool {
+        url_json(bytes).is_some()
+    }
+
+    fn read(&self, ctx: &ReadContext, bytes: &[u8]) -> Result<Box<dyn SaveDoc>> {
+        let (text, mode) = url_json(bytes).ok_or_else(|| corrupt("could not read the URL-encoded save"))?;
+        let doc = JsonDoc::parse(text, &crate::file_name(ctx.path))?;
+        let info = DocInfo {
+            format: "url-json",
+            engine: "JSON".into(),
+            container: "URL-encoded JSON".into(),
+            game_title: None,
+            notes: Vec::new(),
+            signature: crate::Signing::None,
+        };
+        Ok(Box::new(UrlJson { doc, info, mode }))
+    }
+}
+
+pub struct UrlJson {
+    doc: JsonDoc,
+    info: DocInfo,
+    mode: Escape,
+}
+
+impl SaveDoc for UrlJson {
+    fn info(&self) -> &DocInfo {
+        &self.info
+    }
+    fn tree(&self) -> &Tree {
+        self.doc.tree()
+    }
+    fn set_value(&mut self, path: &str, value: &Value) -> Result<()> {
+        self.doc.set_value(path, value)
+    }
+    fn to_bytes(&self) -> Result<Vec<u8>> {
+        Ok(url_encode(self.doc.text(), self.mode))
+    }
+    fn payload(&self) -> Vec<u8> {
+        self.doc.text().as_bytes().to_vec()
+    }
+}
+
+/// Naninovel (`.nson`, a Unity visual novel framework): JSON compressed as a
+/// raw deflate stream.
+pub struct NaninovelFormat;
+
+pub struct PackedJson {
+    doc: JsonDoc,
+    info: DocInfo,
+}
+
+const MAX_UNPACKED: u64 = 256 * 1024 * 1024;
+
+fn inflate_json(bytes: &[u8]) -> Option<String> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    flate2::read::DeflateDecoder::new(bytes).take(MAX_UNPACKED).read_to_end(&mut out).ok()?;
+    let text = String::from_utf8(out).ok()?;
+    let t = text.trim_start_matches(BOM).trim_start();
+    (t.starts_with('{') || t.starts_with('[')).then_some(text)
+}
+
+impl SaveFormat for NaninovelFormat {
+    fn id(&self) -> &'static str {
+        "naninovel"
+    }
+
+    fn detect(&self, path: &Path, bytes: &[u8]) -> bool {
+        crate::extension(path) == "nson" && inflate_json(bytes).is_some()
+    }
+
+    fn read(&self, ctx: &ReadContext, bytes: &[u8]) -> Result<Box<dyn SaveDoc>> {
+        let text = inflate_json(bytes).ok_or_else(|| corrupt("could not unpack the Naninovel save"))?;
+        let doc = JsonDoc::parse(text, &crate::file_name(ctx.path))?;
+        let info = DocInfo {
+            format: "naninovel",
+            engine: "Naninovel (Unity)".into(),
+            container: "deflate / JSON".into(),
+            game_title: None,
+            notes: Vec::new(),
+            signature: crate::Signing::None,
+        };
+        Ok(Box::new(PackedJson { doc, info }))
+    }
+}
+
+impl SaveDoc for PackedJson {
+    fn info(&self) -> &DocInfo {
+        &self.info
+    }
+    fn tree(&self) -> &Tree {
+        self.doc.tree()
+    }
+    fn set_value(&mut self, path: &str, value: &Value) -> Result<()> {
+        self.doc.set_value(path, value)
+    }
+    fn to_bytes(&self) -> Result<Vec<u8>> {
+        use std::io::Write;
+        let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(self.doc.text().as_bytes()).map_err(|e| corrupt(format!("could not pack the save: {e}")))?;
+        enc.finish().map_err(|e| corrupt(format!("could not pack the save: {e}")))
+    }
+    fn payload(&self) -> Vec<u8> {
+        self.doc.text().as_bytes().to_vec()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A Naninovel-style save: the state is JSON inside a string inside JSON.
+    const NESTED: &str = "\u{feff}{\"values\":[\"{\\\"variables\\\":{\\\"gold\\\":120,\\\"met\\\":true},\\\"name\\\":\\\"Noa\\\"}\"]}";
+
+    #[test]
+    fn json_in_a_string_is_opened_and_written_back() {
+        let mut doc = JsonDoc::parse(NESTED.into(), "t").unwrap();
+        assert_eq!(doc.tree().find("values/0/variables/gold").unwrap().value, Some(Value::Int(120)));
+        doc.set_value("values/0/variables/gold", &Value::Int(9000)).unwrap();
+        doc.set_value("values/0/variables/met", &Value::Bool(false)).unwrap();
+        assert_eq!(doc.text(), NESTED.replace("120", "9000").replace("true", "false"));
+        let again = JsonDoc::parse(doc.text().to_string(), "t").unwrap();
+        assert_eq!(again.tree().find("values/0/variables/gold").unwrap().value, Some(Value::Int(9000)));
+    }
+
+    #[test]
+    fn url_encoded_json_round_trips_in_both_styles() {
+        let json = "{\"gold\":120,\"name\":\"Noa & co's+\",\"jp\":\"\u{3042}\u{e9}\"}";
+        let uri = "%7B%22gold%22%3A120%2C%22name%22%3A%22Noa%20%26%20co's%2B%22%2C%22jp%22%3A%22%E3%81%82%C3%A9%22%7D";
+        let legacy = "%7B%22gold%22%3A120%2C%22name%22%3A%22Noa%20%26%20co%27s+%22%2C%22jp%22%3A%22%u3042%E9%22%7D";
+        assert_eq!(url_encode(json, Escape::Uri), uri.as_bytes());
+        assert_eq!(url_encode(json, Escape::Legacy), legacy.as_bytes());
+        let path = Path::new("save.sav");
+        for enc in [uri, legacy] {
+            let mut doc = crate::open_with(path, enc.as_bytes(), None).unwrap();
+            assert_eq!(doc.tree().find("jp").unwrap().value, Some(Value::Str("\u{3042}\u{e9}".into())));
+            crate::verify_roundtrip(path, doc.as_ref()).unwrap();
+            assert_eq!(doc.to_bytes().unwrap(), enc.as_bytes());
+            doc.set_value("gold", &Value::Int(5)).unwrap();
+            assert!(String::from_utf8(doc.to_bytes().unwrap()).unwrap().contains("%22gold%22%3A5%2C"));
+        }
+    }
+
+    #[test]
+    fn parallel_keys_and_values_are_labelled() {
+        let doc = JsonDoc::parse("{\"map\":{\"keys\":[\"gold\",\"met\"],\"values\":[\"13\",\"False\"]}}".into(), "t").unwrap();
+        let t = doc.tree();
+        assert_eq!(t.find("map/values/0").unwrap().label.as_deref(), Some("gold"));
+        assert_eq!(t.find("map/values/1").unwrap().label.as_deref(), Some("met"));
+    }
+
+    #[test]
+    fn nson_round_trips_through_deflate() {
+        use std::io::Write;
+        let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(NESTED.as_bytes()).unwrap();
+        let packed = enc.finish().unwrap();
+        let path = Path::new("GameSave001.nson");
+        let mut doc = crate::open_with(path, &packed, None).unwrap();
+        assert_eq!(doc.info().engine, "Naninovel (Unity)");
+        crate::verify_roundtrip(path, doc.as_ref()).unwrap();
+        doc.set_value("values/0/variables/gold", &Value::Int(7)).unwrap();
+        let out = doc.to_bytes().unwrap();
+        let again = crate::open_with(path, &out, None).unwrap();
+        assert_eq!(again.tree().find("values/0/variables/gold").unwrap().value, Some(Value::Int(7)));
+    }
 
     const SAMPLE: &str = "{\n  \"gold\": 120,\n  \"name\" : \"Noa\",\"flags\":[true, false],\n  \"rate\": 0.5, \"big\": 123456789012345678901234, \"n\": null, \"jp\": \"\\u3042\"\n}\n";
 
