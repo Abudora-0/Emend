@@ -1,31 +1,77 @@
-# Emend
+<p align="center">
+  <img src="src-tauri/icons/icon.png" width="120" alt="Emend logo">
+</p>
 
-An offline save editor for Windows. Open a Ren'Py, RPG Maker MV/MZ or plain JSON save, see every
-variable, change what you want, and write it back with a backup and a read-back check.
+<h1 align="center">Emend</h1>
 
-Two views of the same save:
+<p align="center">
+  An offline save editor for Windows.<br>
+  Strike the wrong number, write the right one.
+</p>
 
-- **Classic**: every variable in one flat table with type chips.
-- **Smart**: variables sorted into lenses (Money, Hearts, Route flags, Progress, Stats, Items,
-  Unsorted), each with a confidence score and the reasons behind it.
+<p align="center">
+  <a href="https://github.com/Abudora-0/Emend/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Abudora-0/Emend?style=flat-square&color=f2d46b&labelColor=171b2b"></a>
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-ece8dc?style=flat-square&labelColor=171b2b"></a>
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-7fc6f2?style=flat-square&labelColor=171b2b">
+  <img alt="Offline, no telemetry" src="https://img.shields.io/badge/network-none-8ee3b4?style=flat-square&labelColor=171b2b">
+  <img alt="Tauri 2, Rust, Svelte 5" src="https://img.shields.io/badge/built%20with-Tauri%202%20%C2%B7%20Rust%20%C2%B7%20Svelte%205-c9a8f2?style=flat-square&labelColor=171b2b">
+</p>
 
-**Dowse** compares two saves of the same game and lists only what moved, with engine noise
-hidden. Type a value you saw before and after (gold went from 12400 to 12650) and it points at
-the variable that holds it.
+<p align="center">
+  <a href="https://emend-theta.vercel.app">Website</a> ·
+  <a href="https://github.com/Abudora-0/Emend/releases/latest">Download</a> ·
+  <a href="https://github.com/Abudora-0/Emend/issues">Report a bug</a>
+</p>
 
-**Profiles** keep name rules per game (`aff_*` is Hearts, `tk_*` is Items), saved as
-`profiles/<game>.emend.json` next to the settings. Unsorted values can be sorted with one click,
-and each choice becomes a rule. Rules only change how Smart mode groups variables; they never
-edit a save. Profiles can be exported and imported to share them.
+<p align="center">
+  <img src="docs/banner.png" width="720" alt="Emend: strike the wrong number, write the right one">
+</p>
 
-**Save Fix** (experimental, Ren'Py) checks every save of a game against the game's current
-script: `.rpy`, `.rpyc` and `.rpa` files are read, never run. It finds classes that were renamed
-or removed, resume points that no longer exist, new variables and leftovers. A renamed class is
-matched by its fields, and the repair is written as a fixed copy in the first free slot; the
-original save is never touched. Saves kept outside the game folder (`%APPDATA%\RenPy`) ask once
-where the game is installed.
+Emend opens a Ren'Py, RPG Maker MV/MZ or plain JSON save, lists every variable it finds, and lets you change the ones you want. When you write the file back, it takes a backup first and reads the result afterwards to make sure only your edits changed.
 
-## Supported in v0.1
+The name comes from proofreading. To emend a text is to strike out what is wrong and write in the fix, which is also why the M in the logo is crossed out.
+
+Website: <https://emend-theta.vercel.app>
+
+## Download
+
+Grab the installer from the [latest release](https://github.com/Abudora-0/Emend/releases/latest). It targets Windows 10 and 11 (64-bit), installs for the current user without admin rights, and downloads the WebView2 runtime if your machine lacks it.
+
+The installer is not code signed yet, so SmartScreen may say "Windows protected your PC". Choose More info, then Run anyway. Every release lists a SHA-256 checksum, and building from source is covered [below](#build-from-source).
+
+## How it works
+
+You open a save, either from the library of games Emend finds on disk or by dropping a file on the window. Emend parses it into one variable tree, shows it in the editor, and stages whatever you change. Nothing touches the file until you review the changes and confirm.
+
+A write goes through five steps:
+
+1. Emend checks that the file has not changed on disk since you opened it.
+2. It saves a restore point. You pick how many to keep: 3, 10, 25 or all.
+3. It replaces only the bytes of each edited value and keeps that value's encoding. The rest of the file is left alone.
+4. The result is written to a temporary file and swapped in, so a crash cannot leave half a save behind.
+5. Emend reads the new file back. If anything other than your edited values changed, it puts the original back.
+
+When a save is first opened, Emend also writes it back unchanged in memory and compares the result with the original. A save that does not survive that round trip opens read-only.
+
+## What you can do with it
+
+### Classic and Smart views
+
+Classic is one flat table of every variable with a type chip on each. Smart sorts the same variables into lenses: Money, Hearts, Route flags, Progress, Stats, Items and Unsorted. Each variable gets a confidence score and the reasons behind it, so you can see why `aff_mira` landed under Hearts.
+
+### Dowse
+
+Dowse compares two saves of the same game and lists only the variables that moved, with engine noise hidden. If you remember a value from before and after, say gold going from 12400 to 12650, type both and Dowse points at the variable that holds it.
+
+### Profiles
+
+A profile keeps name rules for one game: `aff_*` is Hearts, `tk_*` is Items. Sorting an Unsorted value with one click saves a rule for next time. Rules only change how Smart mode groups variables and never edit a save. Profiles live in `profiles/<game>.emend.json` next to the settings, and can be exported and imported to share.
+
+### Save Fix (experimental, Ren'Py)
+
+After a game update renames a class, old saves can stop loading. Save Fix checks every save of a game against the game's current script. It reads `.rpy`, `.rpyc` and `.rpa` files and never runs them. It reports classes that were renamed or removed, resume points that no longer exist, new variables and leftovers. A renamed class is matched by its fields. The repair goes into a fixed copy in the first free slot, and the original save is never touched. Saves kept outside the game folder (`%APPDATA%\RenPy`) make Emend ask once where the game is installed.
+
+## Supported formats
 
 | Format | Files |
 | --- | --- |
@@ -34,40 +80,15 @@ where the game is installed.
 | RPG Maker MZ | `*.rmmzsave` (zlib JSON), labels from `data/System.json` |
 | Generic | `*.json`, `*.sav` holding JSON |
 
-Every save passes a round-trip gate when opened: Emend writes it back unchanged in memory and
-compares. A save that fails opens read-only.
-
 ## Safety
 
-- Nothing is executed from a save. Pickles are read by a symbolic VM that never imports or calls.
-- Edits splice only the bytes of the changed value and keep its encoding.
-- Before a write: the file must be unchanged on disk since it was opened, and a backup is taken.
-- The write goes to a temporary file that is swapped in, then read back. If anything other than
-  the edited values changed, the original is put back.
-- Ren'Py 7.6 and 8.1+ sign saves and persistent data with the player's key in
-  `RenPy/tokens/security_keys.txt`. Emend signs an edited file again only when that key
-  already trusted the original, so the game loads it without asking. A save signed by someone
-  else keeps its old signature and the game still asks first. A signed persistent file Emend
-  cannot sign again opens read-only, because the game would discard it.
-- No network access, no telemetry, no account.
+- Nothing in a save is executed. Pickles are read by a symbolic VM that never imports or calls anything.
+- Ren'Py 7.6 and 8.1+ sign saves and persistent data with the player's key in `RenPy/tokens/security_keys.txt`. Emend signs an edited file again only when that key already trusted the original, so the game loads it without asking. A save signed by someone else keeps its old signature, and the game still asks first. A signed persistent file that Emend cannot sign again opens read-only, because the game would discard it.
+- There is no network access, no telemetry and no account.
 
-## Layout
+## Build from source
 
-```
-crates/emend-tree       unified variable tree shared by every format
-crates/emend-formats    format detection, parsers, writers, round-trip gate
-crates/emend-classify   lens classifier
-crates/emend-safe       fingerprint, backups, atomic write, read-back verify
-crates/emend-library    finds games and saves on disk
-src-tauri               Tauri app and commands
-src-tauri/installer     installer art (art.html) and the script that renders it
-src                     Svelte UI
-fixtures                generated test saves and the scripts that make them
-```
-
-## Build
-
-Needs Rust (stable), Node 20+ and the WebView2 runtime.
+You need Rust (stable), Node 20 or newer, and the WebView2 runtime.
 
 ```
 npm install
@@ -77,14 +98,29 @@ cargo test --workspace
 npm run check
 ```
 
-Fixtures are regenerated with `python fixtures/tools/make_renpy.py` and
-`node fixtures/tools/make_rpgmaker.mjs fixtures` (needs `lz-string` and `pako`).
+Test fixtures are regenerated with `python fixtures/tools/make_renpy.py` and `node fixtures/tools/make_rpgmaker.mjs fixtures` (needs `lz-string` and `pako`). The installer bitmaps are rendered from `src-tauri/installer/art.html` with `python src-tauri/installer/render.py` (needs Microsoft Edge and Pillow).
 
-The installer bitmaps are rendered from `src-tauri/installer/art.html` with
-`python src-tauri/installer/render.py` (needs Microsoft Edge and Pillow).
+## Project layout
+
+```
+crates/emend-tree       unified variable tree shared by every format
+crates/emend-formats    format detection, parsers, writers, round-trip gate
+crates/emend-classify   lens classifier
+crates/emend-safe       fingerprint, backups, atomic write, read-back verify
+crates/emend-library    finds games and saves on disk
+src-tauri               Tauri app and commands
+src-tauri/installer     installer art and the script that renders it
+src                     Svelte UI
+fixtures                generated test saves and the scripts that make them
+site                    landing page, deployed to Vercel
+```
 
 ## Project rules
 
 - No em dashes anywhere in project files: code, comments, docs, UI text.
 - Commit history has no AI authors or co-authors and no tool attribution.
 - Fully offline. Parsers never execute code found in a save.
+
+## License
+
+[MIT](LICENSE)

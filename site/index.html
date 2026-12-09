@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Emend: offline save editor for Windows</title>
+<meta name="description" content="Emend is an offline save editor for Windows. Open a Ren'Py, RPG Maker MV/MZ or JSON save, change what you want, and write it back with a backup and a read-back check.">
+<meta name="theme-color" content="#171b2b">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Emend: strike the wrong number, write the right one">
+<meta property="og:description" content="Offline save editor for Windows. Ren'Py, RPG Maker MV/MZ and JSON saves, with a backup before every write and a read-back check after it.">
+<meta property="og:url" content="https://emend-theta.vercel.app/">
+<meta property="og:image" content="https://emend-theta.vercel.app/og.png">
+<meta name="twitter:image" content="https://emend-theta.vercel.app/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="/fonts/unbounded-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header class="nav">
+  <a class="mark" href="#top" aria-label="Emend">
+    <span>EM</span><span class="struck"><span>M</span><i></i></span><span>END</span>
+  </a>
+  <nav aria-label="Sections">
+    <a href="#how">How it works</a>
+    <a href="#dowse">Dowse</a>
+    <a href="#safety">Safety</a>
+    <a href="#formats">Formats</a>
+    <a href="https://github.com/Abudora-0/Emend" rel="noopener">GitHub</a>
+  </nav>
+  <a class="btn btn-bone" href="#download" data-release-link>Download</a>
+</header>
+
+<main id="top">
+
+<!-- HERO -->
+<section class="hero">
+  <div class="hero-copy">
+    <p class="eyebrow">Offline save editor for Windows</p>
+    <h1>Strike the <span class="x">wrong<i></i></span> number. Write the <em>right</em> one.</h1>
+    <p class="lede">Open a Ren'Py, RPG Maker or JSON save, see every variable, change what you want. Emend backs the file up, splices in only the bytes you touched, and reads it back before it calls the job done.</p>
+    <div class="cta">
+      <a class="btn btn-bone big" href="https://github.com/Abudora-0/Emend/releases/latest" data-release-link>
+        <span>Download for Windows</span>
+        <small data-release-meta>x64 installer</small>
+      </a>
+      <a class="btn btn-ghost big" href="https://github.com/Abudora-0/Emend" rel="noopener"><span>Source on GitHub</span></a>
+    </div>
+    <ul class="promises" aria-label="Guarantees">
+      <li>No network access</li>
+      <li>No telemetry</li>
+      <li>No account</li>
+      <li>MIT licensed</li>
+    </ul>
+  </div>
+
+  <div class="win" aria-label="Emend editor, Smart view" role="img">
+    <div class="win-bar">
+      <span class="crumb"><b>Sunset Academy</b> <u>/</u> 1-1-LT1.save <em>Ren'Py 8</em></span>
+      <span class="seg"><span>Classic</span><span class="on">Smart</span></span>
+    </div>
+    <div class="lenses">
+      <div class="lens" style="--c:var(--text-soft)"><span>All</span><b>86</b></div>
+      <div class="lens on" style="--c:var(--money)"><span>Money</span><b>4</b></div>
+      <div class="lens" style="--c:var(--hearts)"><span>Hearts</span><b>12</b></div>
+      <div class="lens" style="--c:var(--route)"><span>Route</span><b>21</b></div>
+      <div class="lens" style="--c:var(--progress)"><span>Progress</span><b>6</b></div>
+      <div class="lens" style="--c:var(--items)"><span>Items</span><b>14</b></div>
+    </div>
+    <table class="vars">
+      <thead><tr><th>Variable</th><th>Value</th><th>Lens</th><th class="r">Fit</th></tr></thead>
+      <tbody>
+        <tr class="edit">
+          <td>store.gold</td>
+          <td><s>12400</s><i class="arrow">&rarr;</i><b>12650</b><span class="chip">changed</span></td>
+          <td><span class="pill" style="--c:var(--money)">Money</span></td>
+          <td class="r">0.96</td>
+        </tr>
+        <tr><td>store.coins</td><td>38</td><td><span class="pill" style="--c:var(--money)">Money</span></td><td class="r">0.81</td></tr>
+        <tr><td>aff_mira</td><td>64</td><td><span class="pill" style="--c:var(--hearts)">Hearts</span></td><td class="r">0.93</td></tr>
+        <tr><td>aff_jun</td><td>41</td><td><span class="pill" style="--c:var(--hearts)">Hearts</span></td><td class="r">0.93</td></tr>
+        <tr><td>mira_route_open</td><td>True</td><td><span class="pill" style="--c:var(--route)">Route</span></td><td class="r">0.88</td></tr>
+        <tr><td>day</td><td>14</td><td><span class="pill" style="--c:var(--progress)">Progress</span></td><td class="r">0.90</td></tr>
+        <tr><td>tk_lantern</td><td>1</td><td><span class="pill" style="--c:var(--items)">Items</span></td><td class="r">0.74</td></tr>
+        <tr class="dim"><td>flag_x7</td><td>0</td><td><span class="pill" style="--c:var(--unsure)">Unsorted</span></td><td class="r">0.21</td></tr>
+      </tbody>
+    </table>
+    <div class="win-foot">
+      <span><b>1</b> change staged</span>
+      <span class="chain"><i>backup</i><i>write</i><i>read back</i></span>
+      <span class="btn btn-bone small">Review and write</span>
+    </div>
+  </div>
+</section>
+
+<!-- HOW -->
+<section class="sec" id="how">
+  <div class="sec-head">
+    <p class="num">01</p>
+    <h2>Two ways to read the same save</h2>
+    <p>A save is a pile of variables. Emend shows it flat when you know what you want, and sorted by meaning when you do not.</p>
+  </div>
+
+  <div class="views">
+    <article class="view">
+      <h3>Classic</h3>
+      <p>Every variable in one flat table, with a type chip on each. Sort, filter, edit. Nothing is guessed, so it is the view to use when you already know the variable name.</p>
+      <pre class="code" aria-hidden="true"><span class="k">store.gold</span>        <span class="t">int</span>    12400
+<span class="k">store.day</span>         <span class="t">int</span>    14
+<span class="k">persistent.seen</span>   <span class="t">set</span>    {12 items}
+<span class="k">aff_mira</span>          <span class="t">int</span>    64
+<span class="k">mira_route_open</span>   <span class="t">bool</span>   True</pre>
+    </article>
+
+    <article class="view wide">
+      <h3>Smart</h3>
+      <p>Variables are sorted into lenses. Each guess comes with a confidence score and the reasons behind it, so you can see why <code>aff_mira</code> counts as Hearts before you trust it.</p>
+      <div class="lens-row">
+        <div style="--c:var(--money)"><b>Money</b><span>gold, coins, cash</span></div>
+        <div style="--c:var(--hearts)"><b>Hearts</b><span>affection, trust</span></div>
+        <div style="--c:var(--route)"><b>Route flags</b><span>true or false switches</span></div>
+        <div style="--c:var(--progress)"><b>Progress</b><span>day, chapter, week</span></div>
+        <div style="--c:var(--items)"><b>Items</b><span>inventory counts</span></div>
+        <div style="--c:var(--unsure)"><b>Unsorted</b><span>you decide</span></div>
+      </div>
+      <p class="aside">Unsorted values can be sorted with one click, and every choice becomes a <strong>profile rule</strong> for that game: <code>aff_*</code> is Hearts, <code>tk_*</code> is Items. Rules only change how Smart mode groups things. They never edit a save, and they can be exported to share with other players.</p>
+    </article>
+  </div>
+</section>
+
+<!-- DOWSE -->
+<section class="sec" id="dowse">
+  <div class="sec-head">
+    <p class="num">02</p>
+    <h2>Dowse: find the variable by what you saw</h2>
+    <p>Save once, play a bit, save again. Dowse compares the two files of the same game and lists only what moved, with engine noise hidden. Or skip the list: type the value from before and after, and it points at the variable that holds it.</p>
+  </div>
+
+  <div class="dowse">
+    <form class="dowse-form" id="dowse-form" autocomplete="off">
+      <p class="eyebrow">Value search</p>
+      <label>
+        <span>Before</span>
+        <input class="field" id="d-before" inputmode="numeric" value="12400" aria-describedby="d-hint">
+      </label>
+      <label>
+        <span>After</span>
+        <input class="field" id="d-after" inputmode="numeric" value="12650" aria-describedby="d-hint">
+      </label>
+      <p class="hint" id="d-hint">This is a live demo. Try 38 and 40, or 14 and 15.</p>
+    </form>
+
+    <div class="dowse-out">
+      <div class="dowse-head"><span>Variable</span><span>Before</span><span>After</span></div>
+      <ul id="d-list"></ul>
+      <p class="dowse-result" id="d-result" role="status"></p>
+    </div>
+  </div>
+</section>
+
+<!-- SAFETY -->
+<section class="sec" id="safety">
+  <div class="sec-head">
+    <p class="num">03</p>
+    <h2>A write is five checks long</h2>
+    <p>Saves are small and easy to ruin. Emend treats every write as something that has to be undoable and provable.</p>
+  </div>
+
+  <ol class="ledger">
+    <li><b>Check</b><p>The file must be unchanged on disk since you opened it. If the game wrote to it in the meantime, Emend stops.</p></li>
+    <li><b>Back up</b><p>A restore point is taken first. Keep the last 3, 10, 25 or all of them, and restore any one from the library.</p></li>
+    <li><b>Splice</b><p>Only the bytes of the changed value are replaced, and the value keeps its encoding. The rest of the file is not re-serialised.</p></li>
+    <li><b>Swap</b><p>The result goes to a temporary file that is swapped in, so a crash cannot leave half a save behind.</p></li>
+    <li><b>Read back</b><p>Emend parses what it wrote. If anything other than your edited values changed, the original is put back.</p></li>
+  </ol>
+
+  <div class="facts">
+    <div>
+      <h3>Round-trip gate</h3>
+      <p>When a save opens, Emend writes it back unchanged in memory and compares. A save that does not come out identical opens read-only instead of risking an edit.</p>
+    </div>
+    <div>
+      <h3>Nothing is executed</h3>
+      <p>Python pickles in Ren'Py saves are read by a symbolic VM that never imports or calls anything. A hostile save cannot run code on your machine.</p>
+    </div>
+    <div>
+      <h3>Signed Ren'Py saves</h3>
+      <p>Ren'Py 7.6 and 8.1+ sign saves with your key. Emend signs an edited file again only if that key already trusted the original, so the game loads it without asking.</p>
+    </div>
+  </div>
+</section>
+
+<!-- SAVE FIX -->
+<section class="sec fix" id="savefix">
+  <div class="sec-head">
+    <p class="num">04</p>
+    <h2>Save Fix <span class="tag">experimental</span></h2>
+    <p>A game update renames a class and your old saves stop loading. Save Fix reads the game's current script (<code>.rpy</code>, <code>.rpyc</code> and <code>.rpa</code> files are read, never run) and checks every save against it.</p>
+  </div>
+  <div class="fix-grid">
+    <ul class="found">
+      <li><b>Renamed or removed classes</b><span>matched by their fields, so a rename is repaired rather than lost</span></li>
+      <li><b>Missing resume points</b><span>labels that no longer exist in the script</span></li>
+      <li><b>New variables and leftovers</b><span>what the update added, and what it dropped</span></li>
+    </ul>
+    <div class="fix-note">
+      <p>The repair is written as a <strong>fixed copy in the first free slot</strong>. The original save is never touched. Saves kept outside the game folder (<code>%APPDATA%\RenPy</code>) ask once where the game is installed.</p>
+    </div>
+  </div>
+</section>
+
+<!-- FORMATS -->
+<section class="sec" id="formats">
+  <div class="sec-head">
+    <p class="num">05</p>
+    <h2>What it opens</h2>
+    <p>One variable tree sits under every format, so the editor, Smart mode and Dowse work the same on all of them.</p>
+  </div>
+  <div class="formats">
+    <div><span>Ren'Py 6 to 8</span><code>*.save</code><p>zip with a pickled log</p></div>
+    <div><span>Ren'Py persistent</span><code>persistent</code><p>zlib pickle</p></div>
+    <div><span>RPG Maker MV</span><code>*.rpgsave</code><p>LZString base64 JSON, labels from <code>System.json</code></p></div>
+    <div><span>RPG Maker MZ</span><code>*.rmmzsave</code><p>zlib JSON, labels from <code>System.json</code></p></div>
+    <div><span>Generic</span><code>*.json</code> <code>*.sav</code><p>anything holding JSON</p></div>
+  </div>
+</section>
+
+<!-- DOWNLOAD -->
+<section class="sec dl" id="download">
+  <div class="sec-head">
+    <p class="num">06</p>
+    <h2>Releases</h2>
+    <p>Windows 10 and 11, 64-bit. The installer sets up for the current user only, no admin rights needed. It fetches the WebView2 runtime if your machine does not have it.</p>
+  </div>
+
+  <div class="releases" id="releases" aria-live="polite">
+    <article class="rel">
+      <div class="rel-main">
+        <h3>v0.1.0 <span class="tag">latest</span></h3>
+        <p>First public release.</p>
+      </div>
+      <a class="btn btn-bone" href="https://github.com/Abudora-0/Emend/releases/latest">Open on GitHub</a>
+    </article>
+  </div>
+
+  <div class="smart-screen">
+    <h3>About the SmartScreen warning</h3>
+    <p>The installer is not code signed yet, so Windows may show "Windows protected your PC". Choose <b>More info</b>, then <b>Run anyway</b>. Each release lists a SHA-256 checksum you can compare against, and the whole source is on GitHub if you would rather build it yourself.</p>
+    <pre class="code">npm install
+npm run tauri build</pre>
+  </div>
+</section>
+
+<div class="giant" aria-hidden="true"><span>EM</span><span class="struck"><span>M</span><i></i></span><span>END</span></div>
+
+</main>
+
+<footer class="foot">
+  <a class="mark" href="#top" aria-label="Emend to top">
+    <span>EM</span><span class="struck"><span>M</span><i></i></span><span>END</span>
+  </a>
+  <p>To emend is to correct a text by striking out what is wrong. MIT licensed.</p>
+  <nav aria-label="Links">
+    <a href="https://github.com/Abudora-0/Emend" rel="noopener">GitHub</a>
+    <a href="https://github.com/Abudora-0/Emend/releases" rel="noopener">Releases</a>
+    <a href="https://github.com/Abudora-0/Emend/issues" rel="noopener">Issues</a>
+    <a href="https://github.com/Abudora-0/Emend/blob/main/README.md" rel="noopener">Docs</a>
+  </nav>
+</footer>
+
+<script src="/app.js" defer></script>
+</body>
+</html>
