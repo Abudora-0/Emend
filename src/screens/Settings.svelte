@@ -138,7 +138,7 @@
   <div class="col">
     <section class="about">
       <Wordmark size={22} />
-      <p class="tag">Offline save editor{#if about}<span class="mono muted"> / v{about.version}</span>{/if}</p>
+      <p class="tag">Offline save editor{#if about}<span class="mono muted ver">v{about.version}</span>{/if}</p>
       <ul>
         <li><span class="dot ok"></span>No network connections, no telemetry, no account.</li>
         <li><span class="dot ok"></span>Every write is backed up first and read back after.</li>
@@ -185,6 +185,7 @@
   .dot.ok { background: var(--progress); }
   .dot.warn { background: var(--money); }
   .about .tag { margin: 0; font-size: 13px; color: var(--text-soft); }
+  .about .ver { margin-left: 10px; font-size: 11.5px; }
   .about ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-soft); }
   dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: center; font-size: 13px; }
   dt { justify-self: start; }

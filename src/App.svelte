@@ -11,6 +11,7 @@
   import Later from "./screens/Later.svelte";
   import Ask from "./lib/Ask.svelte";
   import Settings from "./screens/Settings.svelte";
+  import Dowse from "./screens/Dowse.svelte";
 
   let searchInput = $state<HTMLInputElement>();
   let dragging = $state(false);
@@ -74,6 +75,8 @@
       <Editor />
     {:else if app.screen === "review"}
       <Review />
+    {:else if app.screen === "dowse"}
+      <Dowse />
     {:else if app.screen === "settings"}
       <Settings />
     {:else}

@@ -9,6 +9,10 @@ Two views of the same save:
 - **Smart**: variables sorted into lenses (Money, Hearts, Route flags, Progress, Stats, Items,
   Unsorted), each with a confidence score and the reasons behind it.
 
+**Dowse** compares two saves of the same game and lists only what moved, with engine noise
+hidden. Type a value you saw before and after (gold went from 12400 to 12650) and it points at
+the variable that holds it.
+
 ## Supported in v0.1
 
 | Format | Files |

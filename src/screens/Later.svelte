@@ -4,11 +4,6 @@
   let { screen }: { screen: Screen } = $props();
 
   const info: Partial<Record<Screen, { title: string; release: string; text: string }>> = {
-    dowse: {
-      title: "Dowse",
-      release: "v0.2",
-      text: "Compare two saves of the same game, or search for a value you can see on screen, to find which variable is which.",
-    },
     fix: {
       title: "Save Fix",
       release: "v0.4",
@@ -33,7 +28,7 @@
     <span class="tag mono">{m.release}</span>
     <h1>{m.title}</h1>
     <p>{m.text}</p>
-    <p class="muted">This module is planned for {m.release}. The Library, Editor and Review screens are ready now.</p>
+    <p class="muted">This module is planned for {m.release}. The Library, Editor, Review and Dowse screens are ready now.</p>
   </div>
 {/if}
 

@@ -229,6 +229,58 @@ fn variables(doc: &dyn SaveDoc) -> Vec<VarOut> {
         .collect()
 }
 
+#[derive(Serialize)]
+struct DowseRow {
+    path: String,
+    name: String,
+    label: Option<String>,
+    kind: Kind,
+    before: Option<String>,
+    after: Option<String>,
+    lens: Lens,
+    confidence: u8,
+}
+
+#[derive(Serialize)]
+struct DowseOut {
+    rows: Vec<DowseRow>,
+    /// Variables in the newer save.
+    total: usize,
+}
+
+/// Compares two saves of a game and lists every variable that moved. Both are
+/// only read.
+#[tauri::command]
+async fn dowse(before: PathBuf, after: PathBuf) -> CmdResult<DowseOut> {
+    let read = |p: &Path| -> CmdResult<Box<dyn SaveDoc>> {
+        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let bytes = fs::read(p).map_err(|e| format!("{name}: {e}"))?;
+        open(p, &bytes).map_err(|e| format!("{name}: {e}"))
+    };
+    let (old, new) = (read(&before)?, read(&after)?);
+    let engine = &new.info().engine;
+    let mut old_guess = classify(old.tree(), engine, &Options::default());
+    let mut new_guess = classify(new.tree(), engine, &Options::default());
+    let rows = emend_tree::diff(old.tree(), new.tree())
+        .into_iter()
+        .map(|d| {
+            let node = d.after.or(d.before).expect("a diff has at least one side");
+            let guess = new_guess.remove(d.path).or_else(|| old_guess.remove(d.path));
+            DowseRow {
+                path: d.path.to_string(),
+                name: var_name(d.path),
+                label: node.label.clone(),
+                kind: node.kind,
+                before: d.before.map(|n| n.text()),
+                after: d.after.map(|n| n.text()),
+                lens: guess.as_ref().map_or(Lens::Unsorted, |g| g.lens),
+                confidence: guess.map_or(0, |g| g.confidence),
+            }
+        })
+        .collect();
+    Ok(DowseOut { rows, total: new.tree().variables().len() })
+}
+
 fn running(game: &Game) -> Option<String> {
     emend_safe::running_game(game.game_dir.as_deref(), Some(&game.name))
 }
@@ -491,6 +543,7 @@ pub fn run() {
             restore_backup,
             set_backup_keep,
             set_start_mode,
+            dowse,
             about,
             reveal,
             launch_path,

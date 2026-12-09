@@ -219,6 +219,47 @@ impl Tree {
     }
 }
 
+/// One variable that differs between two trees. A missing side means the
+/// variable was added or removed.
+#[derive(Debug)]
+pub struct Diff<'a> {
+    pub path: &'a str,
+    pub before: Option<&'a Node>,
+    pub after: Option<&'a Node>,
+}
+
+/// Variables whose kind or shown value differs, in the order of `after`,
+/// followed by the ones only `before` has. Paths are matched against every
+/// node, so a list that filled up is not reported as gone.
+pub fn diff<'a>(before: &'a Tree, after: &'a Tree) -> Vec<Diff<'a>> {
+    fn index(t: &Tree) -> std::collections::HashMap<&str, &Node> {
+        let mut m = std::collections::HashMap::new();
+        t.root.walk(&mut |n| {
+            m.insert(n.path.as_str(), n);
+        });
+        m
+    }
+    let (old, new) = (index(before), index(after));
+    let moved = |a: &Node, b: &Node| a.kind != b.kind || a.text() != b.text();
+    let mut out = Vec::new();
+    for n in after.variables() {
+        match old.get(n.path.as_str()) {
+            Some(o) if !moved(o, n) => {}
+            o => out.push(Diff { path: &n.path, before: o.copied(), after: Some(n) }),
+        }
+    }
+    for o in before.variables() {
+        match new.get(o.path.as_str()) {
+            None => out.push(Diff { path: &o.path, before: Some(o), after: None }),
+            // Still a variable in `after`: already handled above.
+            Some(n) if n.kind.is_leaf() || n.children.is_empty() => {}
+            Some(n) if moved(o, n) => out.push(Diff { path: &o.path, before: Some(o), after: Some(n) }),
+            Some(_) => {}
+        }
+    }
+    out
+}
+
 /// Appends one path segment, escaping `~` and `/` the way JSON Pointer does.
 pub fn join(parent: &str, segment: &str) -> String {
     let seg = segment.replace('~', "~0").replace('/', "~1");
@@ -262,6 +303,52 @@ mod tests {
     fn float_text_has_point() {
         assert_eq!(float_text(1.0), "1.0");
         assert_eq!(float_text(0.25), "0.25");
+    }
+
+    fn tree(vars: &[(&str, Value)]) -> Tree {
+        let mut root = Node::new(String::new(), Kind::Map);
+        root.children = vars.iter().map(|(p, v)| Node::leaf(p.to_string(), v.clone())).collect();
+        Tree::new(root)
+    }
+
+    #[test]
+    fn diff_lists_what_moved() {
+        let before = tree(&[("gold", Value::Int(100)), ("day", Value::Int(3)), ("old", Value::Bool(true))]);
+        let after = tree(&[("gold", Value::Int(150)), ("day", Value::Int(3)), ("met", Value::Bool(true))]);
+        let d = diff(&before, &after);
+        let summary: Vec<_> = d
+            .iter()
+            .map(|c| (c.path, c.before.map(Node::text), c.after.map(Node::text)))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("gold", Some("100".into()), Some("150".into())),
+                ("met", None, Some("true".into())),
+                ("old", Some("true".into()), None),
+            ]
+        );
+    }
+
+    #[test]
+    fn diff_ignores_a_list_that_filled_up() {
+        let mut empty = Node::new("seen".into(), Kind::List);
+        empty.summary = Some("RevertableList".into());
+        let mut full = empty.clone();
+        full.children.push(Node::leaf("seen/0".into(), Value::Str("cafe".into())));
+        let before = Tree::new(Node { children: vec![empty], ..Node::new(String::new(), Kind::Map) });
+        let after = Tree::new(Node { children: vec![full], ..Node::new(String::new(), Kind::Map) });
+        let d = diff(&before, &after);
+        assert_eq!(d.len(), 1);
+        assert_eq!((d[0].path, d[0].before.is_none()), ("seen/0", true));
+    }
+
+    #[test]
+    fn diff_sees_kind_changes() {
+        let before = tree(&[("x", Value::Int(1))]);
+        let after = tree(&[("x", Value::Float(1.0))]);
+        assert_eq!(diff(&before, &after).len(), 1);
+        assert!(diff(&after, &after).is_empty());
     }
 
     #[test]

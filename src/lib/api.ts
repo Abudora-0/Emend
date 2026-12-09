@@ -15,6 +15,11 @@ export interface Variable {
   meta: string | null; origin: Origin | null; lens: Lens; confidence: number; leaning: Lens;
   group: string | null; reasons: Reason[];
 }
+export interface DowseRow {
+  path: string; name: string; label: string | null; kind: Kind;
+  before: string | null; after: string | null; lens: Lens; confidence: number;
+}
+export interface DowseOut { rows: DowseRow[]; total: number }
 export type ViewMode = "classic" | "smart";
 export interface About {
   version: string; data_dir: string; config_path: string; backups_dir: string;
@@ -44,6 +49,7 @@ export const api = {
   restoreBackup: (path: string) => invoke<string | null>("restore_backup", { path }),
   setBackupKeep: (keep: number) => invoke<LibraryOut>("set_backup_keep", { keep }),
   setStartMode: (mode: ViewMode) => invoke<LibraryOut>("set_start_mode", { mode }),
+  dowse: (before: string, after: string) => invoke<DowseOut>("dowse", { before, after }),
   about: () => invoke<About>("about"),
   reveal: (path: string) => invoke<void>("reveal", { path }),
   launchPath: () => invoke<string | null>("launch_path"),
