@@ -8,12 +8,12 @@
   import Library from "./screens/Library.svelte";
   import Editor from "./screens/Editor.svelte";
   import Review from "./screens/Review.svelte";
-  import Later from "./screens/Later.svelte";
   import Ask from "./lib/Ask.svelte";
   import Settings from "./screens/Settings.svelte";
   import Dowse from "./screens/Dowse.svelte";
   import Profile from "./screens/Profile.svelte";
   import Fix from "./screens/Fix.svelte";
+  import Trace from "./screens/Trace.svelte";
 
   let searchInput = $state<HTMLInputElement>();
   let dragging = $state(false);
@@ -83,10 +83,10 @@
       <Profile />
     {:else if app.screen === "fix"}
       <Fix />
+    {:else if app.screen === "trace"}
+      <Trace />
     {:else if app.screen === "settings"}
       <Settings />
-    {:else}
-      <Later screen={app.screen} />
     {/if}
   </main>
   {#if app.toast}

@@ -29,6 +29,13 @@ pub struct Script {
     pub files: usize,
     pub compiled: usize,
     pub unreadable: usize,
+    /// Text of the game's own `.rpy` files, for Trace.
+    pub sources: Vec<String>,
+    /// The statements of compiled scripts that have no `.rpy` next to them.
+    pub trees: Vec<crate::renpy_trace::Tree>,
+    /// The label each compiled statement belongs to.
+    pub node_label: HashMap<(String, i64, i64), String>,
+    in_engine: bool,
 }
 
 const MAX_FILE: u64 = 64 * 1024 * 1024;
@@ -46,7 +53,9 @@ impl Script {
         let mut s = Script::default();
         let loose = files.iter().filter(|p| ext(p) != "rpa").count();
         let sources: HashSet<PathBuf> = files.iter().filter(|p| ext(p) == "rpy").map(|p| p.with_extension("")).collect();
+        let engine = game.parent().map(|r| r.join("renpy"));
         for p in &files {
+            s.in_engine = engine.as_ref().is_some_and(|e| p.starts_with(e));
             match ext(p).as_str() {
                 "rpy" => match fs::read_to_string(p) {
                     Ok(t) => s.add_source(&t),
@@ -103,6 +112,9 @@ impl Script {
     }
 
     fn add_source(&mut self, text: &str) {
+        if !self.in_engine {
+            self.sources.push(text.to_string());
+        }
         self.add_words(text);
         self.add_classes(text);
         for line in text.lines() {
@@ -137,6 +149,9 @@ impl Script {
             return;
         };
         self.compiled += 1;
+        if !has_source {
+            self.trees.push(crate::renpy_trace::from_ast(&p));
+        }
         for (id, obj) in p.objs.iter().enumerate() {
             match obj {
                 PObj::Scalar { value: Value::Str(s), .. } if !has_source => {
@@ -162,6 +177,11 @@ impl Script {
                         }
                         Some(PObj::Scalar { value: Value::Str(s), .. }) if class == "renpy.ast.Label" => {
                             self.labels.insert(s.clone());
+                            let mut under = Vec::new();
+                            names_under(&p, id, &mut under);
+                            for key in under {
+                                self.node_label.insert(key, s.clone());
+                            }
                         }
                         _ => {}
                     }
@@ -333,14 +353,14 @@ fn rpa_entries(path: &Path) -> Result<Vec<RpaEntry>> {
     Ok(out)
 }
 
-fn str_of(p: &Pickle, id: Id) -> Option<&str> {
+pub(crate) fn str_of(p: &Pickle, id: Id) -> Option<&str> {
     match &p.objs[id] {
         PObj::Scalar { value: Value::Str(s), .. } => Some(s),
         _ => None,
     }
 }
 
-fn int_of(p: &Pickle, id: Id) -> Option<i64> {
+pub(crate) fn int_of(p: &Pickle, id: Id) -> Option<i64> {
     match &p.objs[id] {
         PObj::Scalar { value: Value::Int(i), .. } => Some(*i),
         _ => None,
@@ -348,7 +368,7 @@ fn int_of(p: &Pickle, id: Id) -> Option<i64> {
 }
 
 /// The first string inside an object, such as the source of a PyCode.
-fn first_str(p: &Pickle, id: Id) -> Option<String> {
+pub(crate) fn first_str(p: &Pickle, id: Id) -> Option<String> {
     let mut stack = vec![id];
     let mut seen = HashSet::new();
     while let Some(i) = stack.pop() {
@@ -370,7 +390,7 @@ fn first_str(p: &Pickle, id: Id) -> Option<String> {
 
 /// Attributes of an object: its state dict, or the slot dict of a
 /// `(dict, slots)` state, as Ren'Py's statement nodes use.
-fn attrs(p: &Pickle, id: Id) -> HashMap<String, Id> {
+pub(crate) fn attrs(p: &Pickle, id: Id) -> HashMap<String, Id> {
     let mut out = HashMap::new();
     let PObj::Inst { state, entries, .. } = &p.objs[id] else { return out };
     let mut add = |pairs: &[(Id, Id)]| {
@@ -567,6 +587,54 @@ fn resume_check(p: &Pickle, script: &Script) -> Option<Option<usize>> {
     match exists(*newest.first()?)? {
         true => None,
         false => Some(newest.iter().position(|&rb| exists(rb) == Some(true))),
+    }
+}
+
+/// The name of every statement nested under `root`.
+fn names_under(p: &Pickle, root: Id, out: &mut Vec<(String, i64, i64)>) {
+    let mut stack = vec![root];
+    let mut seen = HashSet::new();
+    while let Some(i) = stack.pop() {
+        if !seen.insert(i) {
+            continue;
+        }
+        match &p.objs[i] {
+            PObj::Tuple(t) | PObj::List(t) | PObj::Set(t) => stack.extend(t.iter()),
+            PObj::Dict(e) => stack.extend(e.iter().flat_map(|&(k, v)| [k, v])),
+            PObj::Inst { class, args, state, items, entries } => {
+                if class.starts_with("renpy.ast.") {
+                    let a = attrs(p, i);
+                    if let (Some(f), Some(x), Some(y)) = (
+                        a.get("filename").and_then(|&v| str_of(p, v)),
+                        a.get("name_version").and_then(|&v| int_of(p, v)),
+                        a.get("name_serial").and_then(|&v| int_of(p, v)),
+                    ) {
+                        out.push((f.to_string(), x, y));
+                    }
+                }
+                stack.extend(state.iter().chain(args.iter()).chain(items.iter()));
+                stack.extend(entries.iter().flat_map(|&(k, v)| [k, v]));
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The label a save is stopped in: where its newest rollback point sits in
+/// the compiled script. None when the script has no compiled statements.
+pub fn position(log: &[u8], script: &Script) -> Option<String> {
+    let p = Pickle::parse(log).ok()?;
+    let PObj::Tuple(parts) = &p.objs[p.root] else { return None };
+    let entries = attrs(&p, *parts.get(1)?);
+    let PObj::List(rollbacks) = &p.objs[*entries.get("log")?] else { return None };
+    let ctx = *attrs(&p, *attrs(&p, *rollbacks.last()?).get("context")?).get("current")?;
+    match &p.objs[ctx] {
+        PObj::Tuple(t) if t.len() == 3 => {
+            let key = (str_of(&p, t[0])?.to_string(), int_of(&p, t[1])?, int_of(&p, t[2])?);
+            script.node_label.get(&key).cloned()
+        }
+        PObj::Scalar { value: Value::Str(s), .. } => Some(s.clone()),
+        _ => None,
     }
 }
 

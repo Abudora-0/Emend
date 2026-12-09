@@ -5,6 +5,7 @@ mod json;
 mod pickle;
 mod renpy;
 pub mod renpy_fix;
+pub mod renpy_trace;
 pub mod renpy_sign;
 mod rpgmaker;
 

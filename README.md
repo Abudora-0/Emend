@@ -71,6 +71,14 @@ A profile keeps name rules for one game: `aff_*` is Hearts, `tk_*` is Items. Sor
 
 After a game update renames a class, old saves can stop loading. Save Fix checks every save of a game against the game's current script. It reads `.rpy`, `.rpyc` and `.rpa` files and never runs them. It reports classes that were renamed or removed, resume points that no longer exist, new variables and leftovers. A renamed class is matched by its fields. The repair goes into a fixed copy in the first free slot, and the original save is never touched. Saves kept outside the game folder (`%APPDATA%\RenPy`) make Emend ask once where the game is installed.
 
+**Trace** (experimental, Ren'Py) follows a game's choices toward an ending. It reads the script
+(`.rpy` source, or `.rpyc` when a game ships none), finds the conditions that send the story to an
+ending, such as `if aff_mika >= 8 and mika_fair:`, and lists the menus on the way with what each
+choice changes. The best pick of each menu is marked, and the open save is checked against the
+condition. "Stage in Editor" stages the values it is short of, and you review and write as usual.
+Only choices and numbers are shown, never story text. Menus built in custom code and random
+events are reported but not followed.
+
 ## Supported formats
 
 | Format | Files |

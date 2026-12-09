@@ -32,6 +32,20 @@ export interface FixSave { path: string; file_name: string; slot: string; versio
 export interface FixScan {
   game_dir: string | null; game_version: string | null; files: number; compiled: number; unreadable: number; saves: FixSave[];
 }
+export type Effect = { var: string } & ({ op: "add"; by: number } | { op: "set"; to: number | boolean | string });
+export interface TraceChoice { text: string; cond: string | null; effects: Effect[]; score: number; best: boolean }
+export interface TraceGoal { id: number; title: string; target: string; cond: string; ending: boolean }
+export interface TraceAtom {
+  text: string; var: string | null; state: "met" | "short" | "unset" | "unknown";
+  have: string | null; path: string | null; to: string | null;
+}
+export interface TraceOut {
+  game_dir: string | null; files: number; custom_menus: number; goals: TraceGoal[]; goal: number | null;
+  atoms: TraceAtom[]; position: string | null;
+  groups: { label: string; menus: { choices: TraceChoice[] }[] }[];
+  gains: { var: string; now: number | null; need: number | null; best: number }[];
+  random: number;
+}
 export type ViewMode = "classic" | "smart";
 export interface About {
   version: string; data_dir: string; config_path: string; backups_dir: string;
@@ -70,6 +84,7 @@ export const api = {
   fixScan: (saveDir: string, rescan: boolean) => invoke<FixScan>("fix_scan", { saveDir, rescan }),
   setGameDir: (saveDir: string, dir: string) => invoke<void>("set_game_dir", { saveDir, dir }),
   fixWrite: (path: string, renames: [string, string][]) => invoke<{ path: string; slot: string }>("fix_write", { path, renames }),
+  trace: (session: number, goal: number | null, rescan: boolean) => invoke<TraceOut>("trace", { session, goal, rescan }),
   about: () => invoke<About>("about"),
   reveal: (path: string) => invoke<void>("reveal", { path }),
   launchPath: () => invoke<string | null>("launch_path"),

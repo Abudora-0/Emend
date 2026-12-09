@@ -3,7 +3,8 @@
 
 use base64::Engine;
 use emend_classify::{classify, rule_name, Guess, Lens, Options, Reason, Rule};
-use emend_formats::renpy_fix::{diagnose, Finding, Script};
+use emend_formats::renpy_fix::{diagnose, position, Finding, Script};
+use emend_formats::renpy_trace::{num_text, status, Atom, Flow, Group, Val};
 use emend_formats::{open, verify_roundtrip, DocInfo, SaveDoc};
 use emend_library::{Game, SaveEntry};
 use emend_safe::{fingerprint, Backup, WritePlan};
@@ -60,6 +61,8 @@ struct AppState {
     profiles: PathBuf,
     /// Game scripts read by Save Fix, by install folder.
     scripts: Mutex<HashMap<PathBuf, Arc<Script>>>,
+    /// Choice flows read by Trace, by install folder.
+    flows: Mutex<HashMap<PathBuf, Arc<Flow>>>,
 }
 
 impl AppState {
@@ -607,6 +610,18 @@ fn game_dir_for(state: &AppState, save_dir: &Path) -> Option<PathBuf> {
     game.file_name().filter(|n| *n == "game").and(game.parent()).map(Path::to_path_buf)
 }
 
+/// The game's script, read once and kept until `rescan`.
+async fn script_for(state: &AppState, game_dir: &Path, rescan: bool) -> CmdResult<Arc<Script>> {
+    let cached = if rescan { None } else { state.scripts.lock().unwrap().get(game_dir).cloned() };
+    if let Some(s) = cached {
+        return Ok(s);
+    }
+    let dir = game_dir.to_path_buf();
+    let s = Arc::new(tauri::async_runtime::spawn_blocking(move || Script::read(&dir)).await.map_err(err)?);
+    state.scripts.lock().unwrap().insert(game_dir.to_path_buf(), s.clone());
+    Ok(s)
+}
+
 #[derive(Serialize)]
 struct FixSave {
     path: PathBuf,
@@ -634,16 +649,7 @@ async fn fix_scan(state: State<'_, AppState>, save_dir: PathBuf, rescan: bool) -
     let Some(game_dir) = game_dir_for(&state, &save_dir) else {
         return Ok(FixScan { game_dir: None, game_version: None, files: 0, compiled: 0, unreadable: 0, saves: Vec::new() });
     };
-    let cached = if rescan { None } else { state.scripts.lock().unwrap().get(&game_dir).cloned() };
-    let script = match cached {
-        Some(s) => s,
-        None => {
-            let dir = game_dir.clone();
-            let s = Arc::new(tauri::async_runtime::spawn_blocking(move || Script::read(&dir)).await.map_err(err)?);
-            state.scripts.lock().unwrap().insert(game_dir.clone(), s.clone());
-            s
-        }
-    };
+    let script = script_for(&state, &game_dir, rescan).await?;
     let saves = emend_library::saves_in(&save_dir)
         .into_iter()
         .filter(|s| s.file_name.ends_with(".save"))
@@ -662,6 +668,173 @@ async fn fix_scan(state: State<'_, AppState>, save_dir: PathBuf, rescan: bool) -
         compiled: script.compiled,
         unreadable: script.unreadable,
         saves,
+    })
+}
+
+#[derive(Serialize)]
+struct TraceGoal {
+    id: usize,
+    title: String,
+    target: String,
+    cond: String,
+    ending: bool,
+}
+
+#[derive(Serialize)]
+struct TraceAtom {
+    text: String,
+    var: Option<String>,
+    /// "met", "short" (a value to change), "unset" (not in the save) or "unknown".
+    state: &'static str,
+    have: Option<String>,
+    /// The save's variable, when it has one.
+    path: Option<String>,
+    /// What would meet the condition, as the Editor takes it.
+    to: Option<String>,
+}
+
+#[derive(Serialize)]
+struct TraceGain {
+    var: String,
+    now: Option<f64>,
+    need: Option<f64>,
+    best: f64,
+}
+
+#[derive(Serialize)]
+struct TraceOut {
+    game_dir: Option<PathBuf>,
+    files: usize,
+    custom_menus: usize,
+    goals: Vec<TraceGoal>,
+    goal: Option<usize>,
+    atoms: Vec<TraceAtom>,
+    position: Option<String>,
+    groups: Vec<Group>,
+    gains: Vec<TraceGain>,
+    random: usize,
+}
+
+fn val_text(v: &Val) -> String {
+    match v {
+        Val::Num(n) => num_text(*n),
+        Val::Bool(b) => b.to_string(),
+        Val::Str(s) => s.clone(),
+    }
+}
+
+fn humanize(label: &str) -> String {
+    let t = label.replace(['_', '.'], " ");
+    let mut c = t.chars();
+    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+}
+
+/// Follows the choices in the game's script toward one of its endings and
+/// says what the open save is short of. Nothing is written.
+#[tauri::command]
+async fn trace(state: State<'_, AppState>, session: u32, goal: Option<usize>, rescan: bool) -> CmdResult<TraceOut> {
+    let (path, log, values) = {
+        let sessions = state.sessions.lock().unwrap();
+        let s = sessions.get(&session).ok_or("this save is no longer open")?;
+        let mut values: HashMap<String, (String, Val)> = HashMap::new();
+        for n in s.doc.tree().variables() {
+            let val = match &n.value {
+                Some(emend_tree::Value::Bool(b)) => Val::Bool(*b),
+                Some(emend_tree::Value::Int(i)) => Val::Num(*i as f64),
+                Some(emend_tree::Value::Float(f)) => Val::Num(*f),
+                Some(emend_tree::Value::Str(t)) => Val::Str(t.clone()),
+                None => continue,
+            };
+            let name = n.path.strip_prefix("store/").unwrap_or(&n.path).replace('/', ".");
+            values.insert(name, (n.path.clone(), val));
+        }
+        (s.path.clone(), s.doc.payload(), values)
+    };
+    let empty = |game_dir| TraceOut {
+        game_dir,
+        files: 0,
+        custom_menus: 0,
+        goals: Vec::new(),
+        goal: None,
+        atoms: Vec::new(),
+        position: None,
+        groups: Vec::new(),
+        gains: Vec::new(),
+        random: 0,
+    };
+    let Some(game_dir) = path.parent().and_then(|d| game_dir_for(&state, d)) else { return Ok(empty(None)) };
+    let script = script_for(&state, &game_dir, rescan).await?;
+    let cached = if rescan { None } else { state.flows.lock().unwrap().get(&game_dir).cloned() };
+    let flow = match cached {
+        Some(f) => f,
+        None => {
+            let sc = script.clone();
+            let f = Arc::new(tauri::async_runtime::spawn_blocking(move || Flow::parse(&sc.sources, &sc.trees)).await.map_err(err)?);
+            state.flows.lock().unwrap().insert(game_dir.clone(), f.clone());
+            f
+        }
+    };
+
+    let check = |a: &Atom| {
+        let have = a.var().and_then(|v| values.get(v));
+        let st = status(a, have.map(|(_, v)| v));
+        let state = match (st.met, a.var(), have) {
+            (None, ..) => "unknown",
+            (Some(true), ..) => "met",
+            (Some(false), Some(_), None) => "unset",
+            _ => "short",
+        };
+        TraceAtom {
+            text: a.text(),
+            var: a.var().map(str::to_string),
+            state,
+            have: have.map(|(_, v)| val_text(v)),
+            path: have.map(|(p, _)| p.clone()),
+            to: st.target.as_ref().map(val_text),
+        }
+    };
+    let goals = flow.goals();
+    // Unless one is asked for, the first ending the save has not reached.
+    let pick = goal.filter(|g| *g < goals.len()).or_else(|| {
+        goals.iter().find(|g| g.ending && g.atoms.iter().any(|a| status(a, a.var().and_then(|v| values.get(v)).map(|(_, v)| v)).met == Some(false))).map(|g| g.id)
+    });
+    let pick = pick.or((!goals.is_empty()).then_some(0));
+    let position = position(&log, &script);
+    let (atoms, route) = match pick {
+        Some(i) => (goals[i].atoms.iter().map(check).collect(), flow.route(i, position.as_deref())),
+        None => (Vec::new(), Default::default()),
+    };
+    let gains = route
+        .gains
+        .iter()
+        .map(|g| {
+            let need = pick.and_then(|i| {
+                goals[i].atoms.iter().find_map(|a| match a {
+                    Atom::Cmp { var, value, .. } if *var == g.var => Some(*value),
+                    _ => None,
+                })
+            });
+            let now = match values.get(&g.var) {
+                Some((_, Val::Num(n))) => Some(*n),
+                _ => None,
+            };
+            TraceGain { var: g.var.clone(), now, need, best: g.by }
+        })
+        .collect();
+    Ok(TraceOut {
+        game_dir: Some(game_dir),
+        files: script.files,
+        custom_menus: flow.custom_menus,
+        goals: goals
+            .iter()
+            .map(|g| TraceGoal { id: g.id, title: humanize(&g.target), target: g.target.clone(), cond: g.cond.clone(), ending: g.ending })
+            .collect(),
+        goal: pick,
+        atoms,
+        position,
+        groups: route.groups,
+        gains,
+        random: route.random,
     })
 }
 
@@ -765,6 +938,7 @@ pub fn run() {
                 backups: data.join("backups"),
                 profiles,
                 scripts: Mutex::new(HashMap::new()),
+                flows: Mutex::new(HashMap::new()),
             });
             Ok(())
         })
@@ -791,6 +965,7 @@ pub fn run() {
             fix_scan,
             set_game_dir,
             fix_write,
+            trace,
             about,
             reveal,
             launch_path,
