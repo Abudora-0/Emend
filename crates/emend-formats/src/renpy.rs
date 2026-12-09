@@ -181,6 +181,12 @@ impl SaveDoc for RenpySave {
         self.doc.set_value(path, value)
     }
 
+    fn rename_class(&mut self, from: &str, to: &str) -> Result<()> {
+        let data = crate::renpy_fix::rename_class(&self.doc.data, from, to)?;
+        self.doc = PickleDoc::new(data, LOG, save_tree)?;
+        Ok(())
+    }
+
     /// Copies every zip entry byte for byte except `log`, which is written with
     /// the compression it had, and `signatures`, which is renewed when the
     /// player's key signed the original. An unedited save comes back unchanged.

@@ -43,10 +43,20 @@ struct Frame {
     len: usize,
 }
 
+/// A class reference and the bytes that spell its name: a GLOBAL opcode, or
+/// the string a STACK_GLOBAL took its name from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GlobalRef {
+    pub module: String,
+    pub name: String,
+    pub op: OpRef,
+}
+
 pub struct Pickle {
     pub proto: u8,
     pub objs: Vec<PObj>,
     pub root: Id,
+    pub globals: Vec<GlobalRef>,
     frames: Vec<Frame>,
 }
 
@@ -160,6 +170,7 @@ struct Vm<'a> {
     stack: Vec<Slot>,
     memo: HashMap<u32, Id>,
     frames: Vec<Frame>,
+    globals: Vec<GlobalRef>,
 }
 
 impl Pickle {
@@ -172,9 +183,23 @@ impl Pickle {
             stack: Vec::new(),
             memo: HashMap::new(),
             frames: Vec::new(),
+            globals: Vec::new(),
         };
         let root = vm.run()?;
-        Ok(Pickle { proto: vm.proto, objs: vm.objs, root, frames: vm.frames })
+        Ok(Pickle { proto: vm.proto, objs: vm.objs, root, globals: vm.globals, frames: vm.frames })
+    }
+
+    /// Rewrites one class reference to a new class name in the same module.
+    pub fn rename_global(&self, data: &[u8], g: &GlobalRef, name: &str) -> Result<Vec<u8>> {
+        if name.is_empty() || !name.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.') {
+            return Err(corrupt("not a class name"));
+        }
+        let bytes = if g.op.code == op::GLOBAL {
+            format!("c{}\n{name}\n", g.module).into_bytes()
+        } else {
+            encode_scalar(&g.op, self.proto, &Value::Str(name.to_string()))?
+        };
+        Ok(self.splice(data, &g.op, &bytes))
     }
 
     /// Replaces the opcode at `at` with `new` and fixes the frame around it.
@@ -853,6 +878,8 @@ impl<'a> Vm<'a> {
                 GLOBAL => {
                     let m = self.line_str()?.to_string();
                     let n = self.line_str()?.to_string();
+                    let op = OpRef { code, start, end: self.pos };
+                    self.globals.push(GlobalRef { module: m.clone(), name: n.clone(), op });
                     self.push(PObj::Global(m, n));
                 }
                 STACK_GLOBAL => {
@@ -862,8 +889,12 @@ impl<'a> Vm<'a> {
                         PObj::Scalar { value: Value::Str(s), .. } => Ok(s.clone()),
                         _ => Err(corrupt("STACK_GLOBAL needs strings")),
                     };
-                    let g = PObj::Global(name(self, m)?, name(self, n)?);
-                    self.push(g);
+                    let (module, class) = (name(self, m)?, name(self, n)?);
+                    if let PObj::Scalar { op, .. } = &self.objs[n] {
+                        let op = op.clone();
+                        self.globals.push(GlobalRef { module: module.clone(), name: class.clone(), op });
+                    }
+                    self.push(PObj::Global(module, class));
                 }
                 REDUCE => {
                     let args = self.pop()?;

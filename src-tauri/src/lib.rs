@@ -3,6 +3,7 @@
 
 use base64::Engine;
 use emend_classify::{classify, rule_name, Guess, Lens, Options, Reason, Rule};
+use emend_formats::renpy_fix::{diagnose, Finding, Script};
 use emend_formats::{open, verify_roundtrip, DocInfo, SaveDoc};
 use emend_library::{Game, SaveEntry};
 use emend_safe::{fingerprint, Backup, WritePlan};
@@ -12,7 +13,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::{Emitter, Manager, State};
 
 type CmdResult<T> = Result<T, String>;
@@ -32,11 +33,13 @@ struct Config {
     backup_keep: usize,
     /// The editor view a save opens in: "classic" or "smart".
     start_mode: String,
+    /// Where each game is installed, by save folder, for Save Fix.
+    game_dirs: HashMap<PathBuf, PathBuf>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { folders: Vec::new(), last_save: None, backup_keep: DEFAULT_KEEP, start_mode: "classic".into() }
+        Config { folders: Vec::new(), last_save: None, backup_keep: DEFAULT_KEEP, start_mode: "classic".into(), game_dirs: HashMap::new() }
     }
 }
 
@@ -55,6 +58,8 @@ struct AppState {
     config_path: PathBuf,
     backups: PathBuf,
     profiles: PathBuf,
+    /// Game scripts read by Save Fix, by install folder.
+    scripts: Mutex<HashMap<PathBuf, Arc<Script>>>,
 }
 
 impl AppState {
@@ -592,6 +597,133 @@ fn reveal(state: State<'_, AppState>, path: PathBuf) -> CmdResult<()> {
     Ok(())
 }
 
+/// The install folder of the game whose saves are in `save_dir`: the one the
+/// user picked, or the folder around `game/saves`.
+fn game_dir_for(state: &AppState, save_dir: &Path) -> Option<PathBuf> {
+    if let Some(d) = state.config.lock().unwrap().game_dirs.get(save_dir) {
+        return Some(d.clone());
+    }
+    let game = save_dir.parent().filter(|_| save_dir.file_name().is_some_and(|n| n == "saves"))?;
+    game.file_name().filter(|n| *n == "game").and(game.parent()).map(Path::to_path_buf)
+}
+
+#[derive(Serialize)]
+struct FixSave {
+    path: PathBuf,
+    file_name: String,
+    slot: String,
+    version: Option<String>,
+    findings: Vec<Finding>,
+    error: Option<String>,
+}
+
+#[derive(Serialize)]
+struct FixScan {
+    game_dir: Option<PathBuf>,
+    game_version: Option<String>,
+    files: usize,
+    compiled: usize,
+    unreadable: usize,
+    saves: Vec<FixSave>,
+}
+
+/// Reads the game's current script and checks every save in `save_dir`
+/// against it. Nothing is written.
+#[tauri::command]
+async fn fix_scan(state: State<'_, AppState>, save_dir: PathBuf, rescan: bool) -> CmdResult<FixScan> {
+    let Some(game_dir) = game_dir_for(&state, &save_dir) else {
+        return Ok(FixScan { game_dir: None, game_version: None, files: 0, compiled: 0, unreadable: 0, saves: Vec::new() });
+    };
+    let cached = if rescan { None } else { state.scripts.lock().unwrap().get(&game_dir).cloned() };
+    let script = match cached {
+        Some(s) => s,
+        None => {
+            let dir = game_dir.clone();
+            let s = Arc::new(tauri::async_runtime::spawn_blocking(move || Script::read(&dir)).await.map_err(err)?);
+            state.scripts.lock().unwrap().insert(game_dir.clone(), s.clone());
+            s
+        }
+    };
+    let saves = emend_library::saves_in(&save_dir)
+        .into_iter()
+        .filter(|s| s.file_name.ends_with(".save"))
+        .map(|s| {
+            let (version, findings, error) = match fs::read(&s.path).map_err(err).and_then(|b| diagnose(&b, &script).map_err(err)) {
+                Ok(d) => (d.save_version, d.findings, None),
+                Err(e) => (None, Vec::new(), Some(e)),
+            };
+            FixSave { path: s.path, file_name: s.file_name, slot: s.slot, version, findings, error }
+        })
+        .collect();
+    Ok(FixScan {
+        game_dir: Some(game_dir),
+        game_version: script.version.clone(),
+        files: script.files,
+        compiled: script.compiled,
+        unreadable: script.unreadable,
+        saves,
+    })
+}
+
+/// Remembers where the game whose saves are in `save_dir` is installed.
+#[tauri::command]
+fn set_game_dir(state: State<'_, AppState>, save_dir: PathBuf, dir: PathBuf) -> CmdResult<()> {
+    let root = if dir.file_name().is_some_and(|n| n == "game") { dir.parent().map(Path::to_path_buf) } else { Some(dir) };
+    let root = root.filter(|r| r.join("game").is_dir()).ok_or(
+        "That folder has no game folder inside. Pick the folder that holds the game's .exe.",
+    )?;
+    let mut cfg = state.config.lock().unwrap();
+    cfg.game_dirs.insert(save_dir, root);
+    state.save_config(&cfg);
+    Ok(())
+}
+
+/// A slot name next to `file` that no save uses yet, on the first page with
+/// room, so the game's load screen shows it.
+fn free_slot(file: &Path) -> Option<PathBuf> {
+    let dir = file.parent()?;
+    let name = file.file_name()?.to_string_lossy().into_owned();
+    let suffix = name.rfind("-LT").map_or(".save", |i| &name[i..]);
+    (1..=99)
+        .flat_map(|page| (1..=6).map(move |slot| (page, slot)))
+        .map(|(page, slot)| dir.join(format!("{page}-{slot}{suffix}")))
+        .find(|p| !p.exists())
+}
+
+#[derive(Serialize)]
+struct FixWritten {
+    path: PathBuf,
+    slot: String,
+}
+
+/// Writes a repaired copy of a Ren'Py save into a free slot. The original is
+/// never touched, and the copy is read back before it is reported.
+#[tauri::command]
+async fn fix_write(path: PathBuf, renames: Vec<(String, String)>) -> CmdResult<FixWritten> {
+    if renames.is_empty() {
+        return Err("nothing to repair".into());
+    }
+    let bytes = fs::read(&path).map_err(err)?;
+    let mut doc = open(&path, &bytes).map_err(err)?;
+    let before = doc.tree().variables().len();
+    for (from, to) in &renames {
+        doc.rename_class(from.trim_start_matches("store."), to.trim_start_matches("store.")).map_err(err)?;
+    }
+    let out = doc.to_bytes().map_err(err)?;
+    let target = free_slot(&path).ok_or("no free save slot left in this folder")?;
+    emend_safe::atomic_write(&target, &out).map_err(err)?;
+    let check = fs::read(&target).map_err(err).and_then(|b| open(&target, &b).map_err(err));
+    match check {
+        Ok(d) if d.tree().variables().len() == before => {}
+        _ => {
+            let _ = fs::remove_file(&target);
+            return Err("the fixed copy did not read back the same, so it was removed".into());
+        }
+    }
+    let file_name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    Ok(FixWritten { slot: emend_library::slot_name(&file_name), path: target })
+}
+
 /// A save path passed on the command line, as "Open with Emend" will do.
 #[tauri::command]
 fn launch_path() -> Option<PathBuf> {
@@ -632,6 +764,7 @@ pub fn run() {
                 config_path,
                 backups: data.join("backups"),
                 profiles,
+                scripts: Mutex::new(HashMap::new()),
             });
             Ok(())
         })
@@ -655,6 +788,9 @@ pub fn run() {
             reclassify,
             export_profile,
             import_profile,
+            fix_scan,
+            set_game_dir,
+            fix_write,
             about,
             reveal,
             launch_path,
@@ -673,6 +809,18 @@ mod tests {
         assert_eq!(profile_file("Midnight Orchard"), "midnight-orchard.emend.json");
         assert_eq!(profile_file("The Velan Reach: Book One!"), "the-velan-reach-book-one.emend.json");
         assert_eq!(profile_file("???"), "game.emend.json");
+    }
+
+    #[test]
+    fn fixed_copies_take_a_free_slot() {
+        let dir = std::env::temp_dir().join(format!("emend-slot-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for n in ["1-1-LT1.save", "1-2-LT1.save"] {
+            fs::write(dir.join(n), b"x").unwrap();
+        }
+        let next = free_slot(&dir.join("auto-3-LT1.save")).unwrap();
+        assert_eq!(next.file_name().unwrap(), "1-3-LT1.save");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

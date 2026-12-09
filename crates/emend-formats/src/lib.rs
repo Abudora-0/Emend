@@ -4,6 +4,7 @@
 mod json;
 mod pickle;
 mod renpy;
+pub mod renpy_fix;
 pub mod renpy_sign;
 mod rpgmaker;
 
@@ -81,6 +82,11 @@ pub trait SaveDoc: Send + Sync {
     /// the game depends on.
     fn locked(&self) -> Option<String> {
         None
+    }
+    /// Points the save's references to one store class at another. Only Ren'Py
+    /// saves can do this; it is how Save Fix follows a renamed class.
+    fn rename_class(&mut self, _from: &str, _to: &str) -> Result<()> {
+        Err(FormatError::Unsupported("only Ren'Py saves can follow a renamed class".into()))
     }
 }
 

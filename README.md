@@ -18,6 +18,13 @@ the variable that holds it.
 and each choice becomes a rule. Rules only change how Smart mode groups variables; they never
 edit a save. Profiles can be exported and imported to share them.
 
+**Save Fix** (experimental, Ren'Py) checks every save of a game against the game's current
+script: `.rpy`, `.rpyc` and `.rpa` files are read, never run. It finds classes that were renamed
+or removed, resume points that no longer exist, new variables and leftovers. A renamed class is
+matched by its fields, and the repair is written as a fixed copy in the first free slot; the
+original save is never touched. Saves kept outside the game folder (`%APPDATA%\RenPy`) ask once
+where the game is installed.
+
 ## Supported in v0.1
 
 | Format | Files |

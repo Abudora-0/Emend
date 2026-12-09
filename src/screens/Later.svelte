@@ -4,11 +4,6 @@
   let { screen }: { screen: Screen } = $props();
 
   const info: Partial<Record<Screen, { title: string; release: string; text: string }>> = {
-    fix: {
-      title: "Save Fix",
-      release: "v0.4",
-      text: "Repair a save that a game update broke, and write a fixed copy next to the untouched original.",
-    },
     trace: {
       title: "Trace",
       release: "v0.5",
@@ -23,7 +18,7 @@
     <span class="tag mono">{m.release}</span>
     <h1>{m.title}</h1>
     <p>{m.text}</p>
-    <p class="muted">This module is planned for {m.release}. The Library, Editor, Dowse and Profile screens are ready now.</p>
+    <p class="muted">This module is planned for {m.release}. The Library, Editor, Dowse, Profile and Save Fix screens are ready now.</p>
   </div>
 {/if}
 

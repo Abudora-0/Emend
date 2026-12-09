@@ -23,6 +23,15 @@ export interface DowseOut { rows: DowseRow[]; total: number }
 export interface Rule { pattern: string; lens: Lens; on: boolean }
 export interface Profile { game: string; rules: Rule[]; skipped: string[] }
 export interface ProfileOut { profile: Profile; file: string }
+export type Finding =
+  | { kind: "class_missing"; class: string; objects: number; candidates: { name: string; score: number }[]; suggested: string | null }
+  | { kind: "resume_missing"; steps_back: number | null }
+  | { kind: "new_variables"; names: string[] }
+  | { kind: "leftovers"; names: string[] };
+export interface FixSave { path: string; file_name: string; slot: string; version: string | null; findings: Finding[]; error: string | null }
+export interface FixScan {
+  game_dir: string | null; game_version: string | null; files: number; compiled: number; unreadable: number; saves: FixSave[];
+}
 export type ViewMode = "classic" | "smart";
 export interface About {
   version: string; data_dir: string; config_path: string; backups_dir: string;
@@ -58,6 +67,9 @@ export const api = {
   reclassify: (session: number) => invoke<Variable[]>("reclassify", { session }),
   exportProfile: (game: string, path: string) => invoke<void>("export_profile", { game, path }),
   importProfile: (game: string, path: string) => invoke<ProfileOut>("import_profile", { game, path }),
+  fixScan: (saveDir: string, rescan: boolean) => invoke<FixScan>("fix_scan", { saveDir, rescan }),
+  setGameDir: (saveDir: string, dir: string) => invoke<void>("set_game_dir", { saveDir, dir }),
+  fixWrite: (path: string, renames: [string, string][]) => invoke<{ path: string; slot: string }>("fix_write", { path, renames }),
   about: () => invoke<About>("about"),
   reveal: (path: string) => invoke<void>("reveal", { path }),
   launchPath: () => invoke<string | null>("launch_path"),
