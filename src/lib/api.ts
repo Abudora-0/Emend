@@ -11,15 +11,18 @@ export interface Health { status: "healthy" | "readonly" | "unsupported"; detail
 export interface Reason { layer: Layer; lens: Lens; text: string }
 export interface Origin { file: string; start: number; end: number }
 export interface Variable {
-  path: string; name: string; label: string | null; kind: Kind; text: string; editable: boolean;
+  path: string; name: string; key: string; label: string | null; kind: Kind; text: string; editable: boolean;
   meta: string | null; origin: Origin | null; lens: Lens; confidence: number; leaning: Lens;
   group: string | null; reasons: Reason[];
 }
 export interface DowseRow {
-  path: string; name: string; label: string | null; kind: Kind;
+  path: string; name: string; key: string; label: string | null; kind: Kind;
   before: string | null; after: string | null; lens: Lens; confidence: number;
 }
 export interface DowseOut { rows: DowseRow[]; total: number }
+export interface Rule { pattern: string; lens: Lens; on: boolean }
+export interface Profile { game: string; rules: Rule[]; skipped: string[] }
+export interface ProfileOut { profile: Profile; file: string }
 export type ViewMode = "classic" | "smart";
 export interface About {
   version: string; data_dir: string; config_path: string; backups_dir: string;
@@ -50,6 +53,11 @@ export const api = {
   setBackupKeep: (keep: number) => invoke<LibraryOut>("set_backup_keep", { keep }),
   setStartMode: (mode: ViewMode) => invoke<LibraryOut>("set_start_mode", { mode }),
   dowse: (before: string, after: string) => invoke<DowseOut>("dowse", { before, after }),
+  profile: (game: string) => invoke<ProfileOut>("profile", { game }),
+  saveProfile: (profile: Profile) => invoke<ProfileOut>("save_profile", { profile }),
+  reclassify: (session: number) => invoke<Variable[]>("reclassify", { session }),
+  exportProfile: (game: string, path: string) => invoke<void>("export_profile", { game, path }),
+  importProfile: (game: string, path: string) => invoke<ProfileOut>("import_profile", { game, path }),
   about: () => invoke<About>("about"),
   reveal: (path: string) => invoke<void>("reveal", { path }),
   launchPath: () => invoke<string | null>("launch_path"),

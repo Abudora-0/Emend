@@ -131,3 +131,15 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .seg button:hover:not(.on) { color: var(--text); }
 .seg button.on { background: var(--bone); color: var(--on-bone); font-weight: 600; }
 .seg button:focus-visible { outline: 2px solid var(--bone); outline-offset: 1px; }
+
+/* Dropdown with a themed arrow; the open list follows color-scheme. */
+.select {
+  appearance: none; -webkit-appearance: none; width: 100%; height: 36px; padding: 0 32px 0 12px; border-radius: 10px;
+  border: 1px solid var(--line-strong); background-color: var(--card); color: var(--text); font-size: 13px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a93b5' stroke-width='1.6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 12px center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.select:hover { border-color: var(--faint); }
+.select:focus-visible { outline: none; border-color: var(--bone); box-shadow: 0 0 0 1px var(--bone); }
+.select option { background: var(--card); color: var(--text); }
+.select.small { height: 30px; font-size: 12.5px; border-radius: 8px; padding-left: 10px; }

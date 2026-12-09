@@ -13,6 +13,11 @@ Two views of the same save:
 hidden. Type a value you saw before and after (gold went from 12400 to 12650) and it points at
 the variable that holds it.
 
+**Profiles** keep name rules per game (`aff_*` is Hearts, `tk_*` is Items), saved as
+`profiles/<game>.emend.json` next to the settings. Unsorted values can be sorted with one click,
+and each choice becomes a rule. Rules only change how Smart mode groups variables; they never
+edit a save. Profiles can be exported and imported to share them.
+
 ## Supported in v0.1
 
 | Format | Files |

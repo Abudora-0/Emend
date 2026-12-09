@@ -106,6 +106,13 @@
     return parts.join("/").replace(/~1/g, "/").replace(/~0/g, "~");
   }
 
+  /** Opens the newer save and hands the variable's name to the Profile screen. */
+  async function nameIt(r: DowseRow) {
+    if (!afterPath || !(await app.open(afterPath))) return;
+    app.profileDraft = r.key.trim().replace(/\s+/g, "*");
+    app.screen = "profile";
+  }
+
   function swap() {
     [beforePath, afterPath] = [afterPath, beforePath];
   }
@@ -227,10 +234,13 @@
         {#if valueBefore.trim() || valueAfter.trim()}
           <div class="found">
             {#each matches.slice(0, 8) as r (r.path)}
-              <button class="hit" class:on={selected === r.path} onclick={() => (selected = r.path)}>
-                <span class="mono">{r.label ?? r.name}</span>
-                <span class="hint">{note(r)}</span>
-              </button>
+              <div class="hit" class:on={selected === r.path}>
+                <button class="hit-main" onclick={() => (selected = r.path)}>
+                  <span class="mono">{r.label ?? r.name}</span>
+                  <span class="hint">{note(r)}</span>
+                </button>
+                <button class="btn small" onclick={() => nameIt(r)} title="Add a rule for this variable in the game's profile">Name it</button>
+              </div>
             {:else}
               <p class="hint">No variable moved like that. Check the values, or compare saves taken closer together.</p>
             {/each}
@@ -268,15 +278,6 @@
   .pick { display: flex; align-items: flex-end; gap: 10px; }
   .pick label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
   .pick .game { flex: 0.8; }
-  .select {
-    appearance: none; -webkit-appearance: none; width: 100%; height: 36px; padding: 0 32px 0 12px; border-radius: 10px;
-    border: 1px solid var(--line-strong); background-color: var(--card); color: var(--text); font-size: 13px;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a93b5' stroke-width='1.6'/%3E%3C/svg%3E");
-    background-repeat: no-repeat; background-position: right 12px center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  }
-  .select:hover { border-color: var(--faint); }
-  .select:focus-visible { outline: none; border-color: var(--bone); box-shadow: 0 0 0 1px var(--bone); }
-  .select option { background: var(--card); color: var(--text); }
   .swap { flex: none; width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line-strong); background: none; color: var(--muted); font-size: 16px; }
   .swap:hover { color: var(--text); background: var(--raised); }
 
@@ -303,9 +304,10 @@
   .vals label { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .vals .field { width: 100%; height: 34px; }
   .found { display: flex; flex-direction: column; gap: 6px; }
-  .hit { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); text-align: left; }
+  .hit { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); }
   .hit:hover { border-color: var(--line-strong); }
   .hit.on { border-color: var(--bone); }
-  .hit .mono { font-size: 12.5px; }
+  .hit-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 2px 0; border: 0; background: none; text-align: left; }
+  .hit-main .mono { font-size: 12.5px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-soft); }
 </style>

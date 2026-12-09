@@ -14,11 +14,6 @@
       release: "v0.5",
       text: "Read the game's script and show the choices that lead to an ending, then stage the variables it needs.",
     },
-    profile: {
-      title: "Game profile",
-      release: "v0.2",
-      text: "Name-pattern rules per game and labels you confirm, so the next save of the same game sorts itself.",
-    },
   };
   const m = $derived(info[screen]);
 </script>
@@ -28,7 +23,7 @@
     <span class="tag mono">{m.release}</span>
     <h1>{m.title}</h1>
     <p>{m.text}</p>
-    <p class="muted">This module is planned for {m.release}. The Library, Editor, Review and Dowse screens are ready now.</p>
+    <p class="muted">This module is planned for {m.release}. The Library, Editor, Dowse and Profile screens are ready now.</p>
   </div>
 {/if}
 

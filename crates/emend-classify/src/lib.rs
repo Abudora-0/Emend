@@ -51,12 +51,57 @@ pub struct Options {
     pub threshold: u8,
     /// Labels the user confirmed, by path. They override every heuristic.
     pub confirmed: HashMap<String, Lens>,
+    /// Name patterns from the game's profile.
+    pub rules: Vec<Rule>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { threshold: 50, confirmed: HashMap::new() }
+        Options { threshold: 50, confirmed: HashMap::new(), rules: Vec::new() }
     }
+}
+
+/// A profile rule: variables whose name matches any of the space separated
+/// patterns go to `lens`. `*` matches any run of characters. A pattern with a
+/// `/` is matched against the whole path instead of the name.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Rule {
+    pub pattern: String,
+    pub lens: Lens,
+    #[serde(default = "yes")]
+    pub on: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Rule {
+    pub fn matches(&self, name: &str, path: &str) -> bool {
+        self.pattern.split_whitespace().any(|p| glob(p, if p.contains('/') { path } else { name }))
+    }
+}
+
+/// Case-insensitive match where `*` stands for any run of characters.
+pub fn glob(pattern: &str, text: &str) -> bool {
+    let (p, t) = (pattern.to_lowercase(), text.to_lowercase());
+    let mut parts = p.split('*');
+    let first = parts.next().unwrap_or("");
+    let Some(mut rest) = t.strip_prefix(first) else { return false };
+    let parts: Vec<&str> = parts.collect();
+    let Some((last, middle)) = parts.split_last() else { return rest.is_empty() };
+    for m in middle {
+        match rest.find(m) {
+            Some(i) => rest = &rest[i + m.len()..],
+            None => return false,
+        }
+    }
+    rest.len() >= last.len() && rest.ends_with(last)
+}
+
+/// The name rules match against: the game's label, else the last named segment.
+pub fn rule_name(n: &Node) -> String {
+    display_name(n)
 }
 
 const PRIOR: f32 = 0.35;
@@ -311,6 +356,11 @@ pub fn classify(tree: &Tree, engine: &str, opts: &Options) -> HashMap<String, Gu
         let mut v = Votes { score: BTreeMap::new(), reasons: Vec::new() };
         if let Some(&lens) = opts.confirmed.get(&n.path) {
             v.add(Layer::Profile, lens, 100.0, "you confirmed this");
+        } else if !opts.rules.is_empty() {
+            let name = display_name(n);
+            if let Some(r) = opts.rules.iter().find(|r| r.on && r.matches(&name, &n.path)) {
+                v.add(Layer::Profile, r.lens, 50.0, format!("profile rule {}", r.pattern));
+            }
         }
         let group = vote(n, &ctx, &mut v);
         let total: f32 = v.score.values().sum();
@@ -397,6 +447,29 @@ mod tests {
         let t = Tree::new(root);
         let g = classify(&t, "Ren'Py 8", &Options::default());
         assert_eq!(g["store/_rng/1/0"].lens, Lens::Noise);
+    }
+
+    #[test]
+    fn glob_matches_stars() {
+        assert!(glob("aff_*", "aff_Mika"));
+        assert!(glob("*_met", "mika_met"));
+        assert!(glob("gold", "Gold"));
+        assert!(glob("a*b*c", "axxbyyc"));
+        assert!(!glob("gold", "golden"));
+        assert!(!glob("*_met", "met"));
+        assert!(!glob("a*b*c", "axxc"));
+    }
+
+    #[test]
+    fn profile_rule_sorts_unknown_names() {
+        let t = store(&[("v_204", Value::Int(17)), ("tk_lamp", Value::Int(2))]);
+        let mut opts = Options::default();
+        opts.rules.push(Rule { pattern: "v_204".into(), lens: Lens::Money, on: true });
+        opts.rules.push(Rule { pattern: "tk_*".into(), lens: Lens::Items, on: false });
+        let g = classify(&t, "Ren'Py 8", &opts);
+        assert_eq!(g["store/v_204"].lens, Lens::Money);
+        assert_eq!(g["store/v_204"].reasons[0].text, "profile rule v_204");
+        assert_ne!(g["store/tk_lamp"].reasons[0].layer, Layer::Profile);
     }
 
     #[test]

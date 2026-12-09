@@ -35,6 +35,8 @@ class AppState {
   busy = $state(false);
   writes = $state<{ at: number; changed: number; backup: string | null; target: string }[]>([]);
   question = $state<Question | null>(null);
+  /** A pattern handed to the Profile screen, such as from Dowse. */
+  profileDraft = $state("");
 
   /** Asks in an in-app dialog; the webview's own confirm() does nothing here. */
   ask(title: string, text: string, ok: string, danger = false): Promise<boolean> {

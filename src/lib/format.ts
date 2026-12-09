@@ -11,6 +11,17 @@ export const LENS: Record<Lens, { label: string; color: string; wash: string }> 
   Unsorted: { label: "Unsure", color: "var(--unsure)", wash: "#44303F" },
 };
 
+/** Case-insensitive match where `*` stands for any run of characters. Mirrors the classifier. */
+export function glob(pattern: string, text: string): boolean {
+  const re = pattern.toLowerCase().split("*").map((p) => p.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*");
+  return new RegExp(`^${re}$`, "s").test(text.toLowerCase());
+}
+
+/** Whether a profile rule covers a variable: any of its space separated patterns. */
+export function ruleMatches(pattern: string, key: string, path: string): boolean {
+  return pattern.split(/\s+/).some((p) => p && glob(p, p.includes("/") ? path : key));
+}
+
 export type LensFilter = Lens | "All";
 
 export const LENS_ORDER: Lens[] = ["Money", "Hearts", "RouteFlag", "Progress", "Stats", "Items", "Unsorted", "Noise"];

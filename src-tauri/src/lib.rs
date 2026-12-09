@@ -2,7 +2,7 @@
 //! lives here.
 
 use base64::Engine;
-use emend_classify::{classify, Guess, Lens, Options, Reason};
+use emend_classify::{classify, rule_name, Guess, Lens, Options, Reason, Rule};
 use emend_formats::{open, verify_roundtrip, DocInfo, SaveDoc};
 use emend_library::{Game, SaveEntry};
 use emend_safe::{fingerprint, Backup, WritePlan};
@@ -54,6 +54,7 @@ struct AppState {
     config: Mutex<Config>,
     config_path: PathBuf,
     backups: PathBuf,
+    profiles: PathBuf,
 }
 
 impl AppState {
@@ -152,6 +153,8 @@ async fn save_health(path: PathBuf) -> CmdResult<Health> {
 struct VarOut {
     path: String,
     name: String,
+    /// The name profile rules match against.
+    key: String,
     label: Option<String>,
     kind: Kind,
     text: String,
@@ -197,8 +200,8 @@ fn var_name(path: &str) -> String {
     }
 }
 
-fn variables(doc: &dyn SaveDoc) -> Vec<VarOut> {
-    let mut guesses = classify(doc.tree(), &doc.info().engine, &Options::default());
+fn variables(doc: &dyn SaveDoc, opts: &Options) -> Vec<VarOut> {
+    let mut guesses = classify(doc.tree(), &doc.info().engine, opts);
     doc.tree()
         .variables()
         .into_iter()
@@ -213,6 +216,7 @@ fn variables(doc: &dyn SaveDoc) -> Vec<VarOut> {
             VarOut {
                 path: n.path.clone(),
                 name: var_name(&n.path),
+                key: rule_name(n),
                 label: n.label.clone(),
                 kind: n.kind,
                 text: n.text(),
@@ -229,10 +233,113 @@ fn variables(doc: &dyn SaveDoc) -> Vec<VarOut> {
         .collect()
 }
 
+/// Per game rules for Smart mode, kept in `profiles/<game>.emend.json`.
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct Profile {
+    game: String,
+    rules: Vec<Rule>,
+    /// Paths the user chose to leave unsorted, so they are not asked again.
+    skipped: Vec<String>,
+}
+
+impl Profile {
+    fn options(&self) -> Options {
+        Options { rules: self.rules.clone(), ..Options::default() }
+    }
+}
+
+fn profile_file(game: &str) -> String {
+    let mut slug = String::new();
+    for c in game.chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+        } else if !slug.ends_with('-') && !slug.is_empty() {
+            slug.push('-');
+        }
+    }
+    let slug = slug.trim_end_matches('-');
+    format!("{}.emend.json", if slug.is_empty() { "game" } else { slug })
+}
+
+impl AppState {
+    fn load_profile(&self, game: &str) -> Profile {
+        let mut p: Profile = fs::read_to_string(self.profiles.join(profile_file(game)))
+            .ok()
+            .and_then(|t| serde_json::from_str(&t).ok())
+            .unwrap_or_default();
+        p.game = game.to_string();
+        p
+    }
+
+    fn store_profile(&self, p: &Profile) -> CmdResult<()> {
+        fs::create_dir_all(&self.profiles).map_err(err)?;
+        let text = serde_json::to_string_pretty(p).map_err(err)?;
+        emend_safe::atomic_write(&self.profiles.join(profile_file(&p.game)), text.as_bytes()).map_err(err)
+    }
+}
+
+/// The game a save belongs to, named the way the save itself names it when it can.
+fn game_of(path: &Path, doc: &dyn SaveDoc) -> Option<Game> {
+    let mut game = emend_library::game_for_save(path)?;
+    if let Some(title) = &doc.info().game_title {
+        game.name = title.clone();
+    }
+    if game.engine == "Unknown" || game.engine == "RPG Maker" {
+        game.engine = doc.info().engine.clone();
+    }
+    Some(game)
+}
+
+#[derive(Serialize)]
+struct ProfileOut {
+    profile: Profile,
+    file: String,
+}
+
+#[tauri::command]
+fn profile(state: State<'_, AppState>, game: String) -> ProfileOut {
+    ProfileOut { file: profile_file(&game), profile: state.load_profile(&game) }
+}
+
+#[tauri::command]
+fn save_profile(state: State<'_, AppState>, profile: Profile) -> CmdResult<ProfileOut> {
+    if profile.game.trim().is_empty() {
+        return Err("the profile has no game".into());
+    }
+    state.store_profile(&profile)?;
+    Ok(ProfileOut { file: profile_file(&profile.game), profile })
+}
+
+/// Classifies an open save again, after its game's profile changed.
+#[tauri::command]
+fn reclassify(state: State<'_, AppState>, session: u32) -> CmdResult<Vec<VarOut>> {
+    let sessions = state.sessions.lock().unwrap();
+    let s = sessions.get(&session).ok_or("this save is no longer open")?;
+    Ok(variables(s.doc.as_ref(), &state.load_profile(&s.game.name).options()))
+}
+
+#[tauri::command]
+fn export_profile(state: State<'_, AppState>, game: String, path: PathBuf) -> CmdResult<()> {
+    let text = serde_json::to_string_pretty(&state.load_profile(&game)).map_err(err)?;
+    emend_safe::atomic_write(&path, text.as_bytes()).map_err(err)
+}
+
+/// Reads a profile file someone shared and adopts its rules for `game`.
+#[tauri::command]
+fn import_profile(state: State<'_, AppState>, game: String, path: PathBuf) -> CmdResult<ProfileOut> {
+    let text = fs::read_to_string(&path).map_err(err)?;
+    let mut p: Profile = serde_json::from_str(&text).map_err(|e| format!("not an Emend profile: {e}"))?;
+    p.game = game;
+    state.store_profile(&p)?;
+    Ok(ProfileOut { file: profile_file(&p.game), profile: p })
+}
+
 #[derive(Serialize)]
 struct DowseRow {
     path: String,
     name: String,
+    key: String,
     label: Option<String>,
     kind: Kind,
     before: Option<String>,
@@ -251,7 +358,7 @@ struct DowseOut {
 /// Compares two saves of a game and lists every variable that moved. Both are
 /// only read.
 #[tauri::command]
-async fn dowse(before: PathBuf, after: PathBuf) -> CmdResult<DowseOut> {
+async fn dowse(state: State<'_, AppState>, before: PathBuf, after: PathBuf) -> CmdResult<DowseOut> {
     let read = |p: &Path| -> CmdResult<Box<dyn SaveDoc>> {
         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let bytes = fs::read(p).map_err(|e| format!("{name}: {e}"))?;
@@ -259,8 +366,9 @@ async fn dowse(before: PathBuf, after: PathBuf) -> CmdResult<DowseOut> {
     };
     let (old, new) = (read(&before)?, read(&after)?);
     let engine = &new.info().engine;
-    let mut old_guess = classify(old.tree(), engine, &Options::default());
-    let mut new_guess = classify(new.tree(), engine, &Options::default());
+    let opts = game_of(&after, new.as_ref()).map(|g| state.load_profile(&g.name).options()).unwrap_or_default();
+    let mut old_guess = classify(old.tree(), engine, &opts);
+    let mut new_guess = classify(new.tree(), engine, &opts);
     let rows = emend_tree::diff(old.tree(), new.tree())
         .into_iter()
         .map(|d| {
@@ -269,6 +377,7 @@ async fn dowse(before: PathBuf, after: PathBuf) -> CmdResult<DowseOut> {
             DowseRow {
                 path: d.path.to_string(),
                 name: var_name(d.path),
+                key: rule_name(node),
                 label: node.label.clone(),
                 kind: node.kind,
                 before: d.before.map(|n| n.text()),
@@ -289,13 +398,8 @@ fn open_session(state: &AppState, path: &Path) -> CmdResult<OpenOut> {
     let bytes = fs::read(path).map_err(err)?;
     let doc = open(path, &bytes).map_err(err)?;
     let read_only = verify_roundtrip(path, doc.as_ref()).err();
-    let mut game = emend_library::game_for_save(path).ok_or("could not read the save folder")?;
-    if let Some(title) = &doc.info().game_title {
-        game.name = title.clone();
-    }
-    if game.engine == "Unknown" || game.engine == "RPG Maker" {
-        game.engine = doc.info().engine.clone();
-    }
+    let game = game_of(path, doc.as_ref()).ok_or("could not read the save folder")?;
+    let opts = state.load_profile(&game.name).options();
     let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let out = OpenOut {
         session: 0,
@@ -305,7 +409,7 @@ fn open_session(state: &AppState, path: &Path) -> CmdResult<OpenOut> {
         size: bytes.len() as u64,
         info: doc.info().clone(),
         read_only: read_only.clone(),
-        variables: variables(doc.as_ref()),
+        variables: variables(doc.as_ref(), &opts),
         running: running(&game),
         game: game.clone(),
     };
@@ -516,6 +620,7 @@ pub fn run() {
         .setup(|app| {
             let data = app.path().app_data_dir()?;
             let config_path = app.path().app_config_dir()?.join("config.json");
+            let profiles = config_path.with_file_name("profiles");
             let config = fs::read_to_string(&config_path)
                 .ok()
                 .and_then(|t| serde_json::from_str(&t).ok())
@@ -526,6 +631,7 @@ pub fn run() {
                 config: Mutex::new(config),
                 config_path,
                 backups: data.join("backups"),
+                profiles,
             });
             Ok(())
         })
@@ -544,6 +650,11 @@ pub fn run() {
             set_backup_keep,
             set_start_mode,
             dowse,
+            profile,
+            save_profile,
+            reclassify,
+            export_profile,
+            import_profile,
             about,
             reveal,
             launch_path,
@@ -551,4 +662,22 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("failed to start Emend");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn profile_files_are_slugs() {
+        assert_eq!(profile_file("Midnight Orchard"), "midnight-orchard.emend.json");
+        assert_eq!(profile_file("The Velan Reach: Book One!"), "the-velan-reach-book-one.emend.json");
+        assert_eq!(profile_file("???"), "game.emend.json");
+    }
+
+    #[test]
+    fn var_names_show_the_named_parent() {
+        assert_eq!(var_name("store/seen_rooms/__args__/0/1"), "seen_rooms[1]");
+        assert_eq!(var_name("store/gold"), "gold");
+    }
 }

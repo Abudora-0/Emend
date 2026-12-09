@@ -12,6 +12,7 @@
   import Ask from "./lib/Ask.svelte";
   import Settings from "./screens/Settings.svelte";
   import Dowse from "./screens/Dowse.svelte";
+  import Profile from "./screens/Profile.svelte";
 
   let searchInput = $state<HTMLInputElement>();
   let dragging = $state(false);
@@ -77,6 +78,8 @@
       <Review />
     {:else if app.screen === "dowse"}
       <Dowse />
+    {:else if app.screen === "profile"}
+      <Profile />
     {:else if app.screen === "settings"}
       <Settings />
     {:else}
