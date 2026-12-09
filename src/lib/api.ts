@@ -6,7 +6,7 @@ export type Layer = "Profile" | "GameNames" | "NameTokens" | "ValueShape" | "Gro
 
 export interface SaveEntry { path: string; file_name: string; slot: string; modified: number; size: number }
 export interface Game { name: string; engine: string; save_dir: string; game_dir: string | null; saves: SaveEntry[]; last_played: number }
-export interface LibraryOut { games: Game[]; folders: string[]; backup_count: number; backup_bytes: number; backup_keep: number; last_save: string | null }
+export interface LibraryOut { games: Game[]; folders: string[]; backup_count: number; backup_bytes: number; backup_keep: number; start_mode: ViewMode; last_save: string | null }
 export interface Health { status: "healthy" | "readonly" | "unsupported"; detail: string | null; engine: string | null; thumbnail: string | null }
 export interface Reason { layer: Layer; lens: Lens; text: string }
 export interface Origin { file: string; start: number; end: number }
@@ -14,6 +14,11 @@ export interface Variable {
   path: string; name: string; label: string | null; kind: Kind; text: string; editable: boolean;
   meta: string | null; origin: Origin | null; lens: Lens; confidence: number; leaning: Lens;
   group: string | null; reasons: Reason[];
+}
+export type ViewMode = "classic" | "smart";
+export interface About {
+  version: string; data_dir: string; config_path: string; backups_dir: string;
+  renpy_keys: string | null; renpy_can_sign: boolean;
 }
 export type Signing = "none" | "renewed" | "kept" | "nokey";
 export interface DocInfo { format: string; engine: string; container: string; game_title: string | null; notes: string[]; signature: Signing }
@@ -38,6 +43,9 @@ export const api = {
   backups: () => invoke<Backup[]>("backups"),
   restoreBackup: (path: string) => invoke<string | null>("restore_backup", { path }),
   setBackupKeep: (keep: number) => invoke<LibraryOut>("set_backup_keep", { keep }),
+  setStartMode: (mode: ViewMode) => invoke<LibraryOut>("set_start_mode", { mode }),
+  about: () => invoke<About>("about"),
+  reveal: (path: string) => invoke<void>("reveal", { path }),
   launchPath: () => invoke<string | null>("launch_path"),
   siblingSaves: (session: number) => invoke<SaveEntry[]>("sibling_saves", { session }),
 };

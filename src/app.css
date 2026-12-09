@@ -124,3 +124,10 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .check:checked { background: var(--bone); border-color: var(--bone); }
 .check:checked::after { content: ""; width: 10px; height: 6px; border: solid var(--on-bone); border-width: 0 0 2.5px 2.5px; transform: translateY(-1px) rotate(-45deg); }
 .check:disabled { opacity: 0.4; cursor: default; }
+
+/* Segmented choice, used for small sets of options. */
+.seg { display: flex; padding: 3px; border-radius: 10px; background: var(--well); border: 1px solid var(--line); }
+.seg button { min-width: 44px; border: 0; border-radius: 7px; padding: 5px 12px; font-family: var(--mono); font-size: 12px; background: transparent; color: var(--muted); }
+.seg button:hover:not(.on) { color: var(--text); }
+.seg button.on { background: var(--bone); color: var(--on-bone); font-weight: 600; }
+.seg button:focus-visible { outline: 2px solid var(--bone); outline-offset: 1px; }

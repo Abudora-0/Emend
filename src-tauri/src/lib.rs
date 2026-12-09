@@ -30,11 +30,13 @@ struct Config {
     last_save: Option<PathBuf>,
     /// Restore points kept per save; 0 keeps all.
     backup_keep: usize,
+    /// The editor view a save opens in: "classic" or "smart".
+    start_mode: String,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { folders: Vec::new(), last_save: None, backup_keep: DEFAULT_KEEP }
+        Config { folders: Vec::new(), last_save: None, backup_keep: DEFAULT_KEEP, start_mode: "classic".into() }
     }
 }
 
@@ -72,6 +74,7 @@ struct LibraryOut {
     backup_count: usize,
     backup_bytes: u64,
     backup_keep: usize,
+    start_mode: String,
     last_save: Option<PathBuf>,
 }
 
@@ -84,6 +87,7 @@ fn library_out(state: &AppState) -> LibraryOut {
         backup_count: backups.len(),
         backup_bytes: backups.iter().map(|b| b.size).sum(),
         backup_keep: cfg.backup_keep,
+        start_mode: cfg.start_mode.clone(),
         last_save: cfg.last_save.clone(),
     }
 }
@@ -372,6 +376,66 @@ async fn set_backup_keep(state: State<'_, AppState>, keep: usize) -> CmdResult<L
     Ok(library_out(&state))
 }
 
+#[tauri::command]
+async fn set_start_mode(state: State<'_, AppState>, mode: String) -> CmdResult<LibraryOut> {
+    if mode != "classic" && mode != "smart" {
+        return Err(format!("unknown view {mode}"));
+    }
+    {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.start_mode = mode;
+        state.save_config(&cfg);
+    }
+    Ok(library_out(&state))
+}
+
+#[derive(Serialize)]
+struct AboutOut {
+    version: &'static str,
+    data_dir: PathBuf,
+    config_path: PathBuf,
+    backups_dir: PathBuf,
+    renpy_keys: Option<PathBuf>,
+    renpy_can_sign: bool,
+}
+
+#[tauri::command]
+async fn about(state: State<'_, AppState>) -> CmdResult<AboutOut> {
+    let keys_path = emend_formats::renpy_sign::Keys::default_path().filter(|p| p.is_file());
+    let can_sign = keys_path
+        .as_deref()
+        .and_then(emend_formats::renpy_sign::Keys::load)
+        .is_some_and(|k| k.can_sign());
+    Ok(AboutOut {
+        version: env!("CARGO_PKG_VERSION"),
+        data_dir: state.backups.parent().map(Path::to_path_buf).unwrap_or_default(),
+        config_path: state.config_path.clone(),
+        backups_dir: state.backups.clone(),
+        renpy_keys: keys_path,
+        renpy_can_sign: can_sign,
+    })
+}
+
+/// Opens one of Emend's own folders in the file manager. Other paths are refused.
+#[tauri::command]
+fn reveal(state: State<'_, AppState>, path: PathBuf) -> CmdResult<()> {
+    let data = state.backups.parent().map(Path::to_path_buf).unwrap_or_default();
+    let config = state.config_path.parent().map(Path::to_path_buf).unwrap_or_default();
+    if !(path.starts_with(&data) || path.starts_with(&config)) {
+        return Err("Emend only opens its own folders".into());
+    }
+    let dir = if path.is_dir() { path } else { path.parent().map(Path::to_path_buf).unwrap_or(path) };
+    fs::create_dir_all(&dir).map_err(err)?;
+    #[cfg(windows)]
+    let opener = "explorer";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let opener = "xdg-open";
+    std::process::Command::new(opener).arg(&dir).spawn().map_err(err)?;
+    Ok(())
+}
+
 /// A save path passed on the command line, as "Open with Emend" will do.
 #[tauri::command]
 fn launch_path() -> Option<PathBuf> {
@@ -426,6 +490,9 @@ pub fn run() {
             backups,
             restore_backup,
             set_backup_keep,
+            set_start_mode,
+            about,
+            reveal,
             launch_path,
             sibling_saves,
         ])

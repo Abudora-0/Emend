@@ -1,6 +1,6 @@
-import { api, errorText, type LibraryOut, type OpenOut, type Variable } from "./api";
+import { api, errorText, type LibraryOut, type OpenOut, type Variable, type ViewMode } from "./api";
 
-export type Screen = "library" | "editor" | "review" | "dowse" | "fix" | "trace" | "profile";
+export type Screen = "library" | "editor" | "review" | "dowse" | "fix" | "trace" | "profile" | "settings";
 
 export interface Staged {
   path: string;
@@ -28,7 +28,7 @@ class AppState {
   library = $state<LibraryOut | null>(null);
   doc = $state<OpenOut | null>(null);
   staged = $state<Staged[]>([]);
-  mode = $state<"classic" | "smart">("classic");
+  mode = $state<ViewMode>("classic");
   search = $state("");
   selected = $state<string | null>(null);
   toast = $state<Toast | null>(null);
@@ -77,6 +77,31 @@ class AppState {
     setTimeout(() => {
       if (this.toast === current) this.toast = null;
     }, kind === "error" ? 9000 : 6000);
+  }
+
+  /**
+   * Sets how many restore points each save keeps. Asks first when that
+   * deletes some. Returns true when the limit changed.
+   */
+  async setBackupKeep(limit: number): Promise<boolean> {
+    if (limit === this.library?.backup_keep) return false;
+    let gone = 0;
+    if (limit) {
+      const per = new Map<string, number>();
+      for (const b of await api.backups().catch(() => [])) per.set(b.source, (per.get(b.source) ?? 0) + 1);
+      for (const c of per.values()) gone += Math.max(0, c - limit);
+    }
+    const s = gone === 1 ? "" : "s";
+    const text = `Keeping the newest ${limit} per save deletes ${gone} older restore point${s}. This cannot be undone.`;
+    if (gone && !(await this.ask("Delete old restore points?", text, "Delete", true))) return false;
+    try {
+      this.library = await api.setBackupKeep(limit);
+      if (gone) this.notify("ok", `Deleted ${gone} old restore point${s}.`);
+      return true;
+    } catch (e) {
+      this.notify("error", errorText(e));
+      return false;
+    }
   }
 
   async refreshLibrary() {

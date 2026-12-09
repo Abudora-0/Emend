@@ -10,6 +10,7 @@
   import Review from "./screens/Review.svelte";
   import Later from "./screens/Later.svelte";
   import Ask from "./lib/Ask.svelte";
+  import Settings from "./screens/Settings.svelte";
 
   let searchInput = $state<HTMLInputElement>();
   let dragging = $state(false);
@@ -34,7 +35,9 @@
   }
 
   onMount(() => {
-    app.refreshLibrary();
+    app.refreshLibrary().then(() => {
+      if (app.library) app.mode = app.library.start_mode;
+    });
     api.launchPath().then((p) => {
       if (p) app.open(p);
     });
@@ -71,6 +74,8 @@
       <Editor />
     {:else if app.screen === "review"}
       <Review />
+    {:else if app.screen === "settings"}
+      <Settings />
     {:else}
       <Later screen={app.screen} />
     {/if}

@@ -44,6 +44,7 @@ crates/emend-classify   lens classifier
 crates/emend-safe       fingerprint, backups, atomic write, read-back verify
 crates/emend-library    finds games and saves on disk
 src-tauri               Tauri app and commands
+src-tauri/installer     installer art (art.html) and the script that renders it
 src                     Svelte UI
 fixtures                generated test saves and the scripts that make them
 ```
@@ -62,6 +63,9 @@ npm run check
 
 Fixtures are regenerated with `python fixtures/tools/make_renpy.py` and
 `node fixtures/tools/make_rpgmaker.mjs fixtures` (needs `lz-string` and `pako`).
+
+The installer bitmaps are rendered from `src-tauri/installer/art.html` with
+`python src-tauri/installer/render.py` (needs Microsoft Edge and Pillow).
 
 ## Project rules
 

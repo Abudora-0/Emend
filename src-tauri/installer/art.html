@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  /* FONTS */
+  html, body { margin: 0; padding: 0; }
+  body { zoom: 2; -webkit-font-smoothing: antialiased; }
+  .mark { display: flex; align-items: center; font-family: "Unbounded"; font-weight: 600; letter-spacing: 0.12em; line-height: 1; }
+  .struck { position: relative; }
+  .strike { position: absolute; left: -2px; right: -2px; top: 50%; background: #f2d46b; transform: rotate(-8deg); }
+
+  #sidebar { width: 164px; height: 314px; background: #171b2b; position: relative; overflow: hidden; color: #ece8dc; font-family: "Onest"; }
+  #sidebar .mark { position: absolute; left: 18px; top: 26px; font-size: 18px; color: #f4f6ff; }
+  #sidebar .struck { color: #6b7396; }
+  #sidebar .strike { height: 2.5px; }
+  #sidebar .tag { position: absolute; left: 18px; top: 54px; font-size: 11px; color: #9aa1c0; }
+  #sidebar .rule { position: absolute; left: 18px; top: 78px; width: 26px; height: 2px; background: #f2d46b; border-radius: 1px; }
+  #sidebar .notes { position: absolute; left: 18px; bottom: 22px; font-family: "Azeret Mono"; font-size: 8.5px; line-height: 1.75; color: #7b83a6; }
+  #sidebar .notes b { color: #8ee3b4; font-weight: 400; }
+
+  #header { width: 150px; height: 57px; background: #ffffff; display: flex; align-items: center; justify-content: flex-end; padding-right: 12px; box-sizing: border-box; }
+  #header .mark { font-size: 15px; color: #171b2b; }
+  #header .struck { color: #a3a9c2; }
+  #header .strike { height: 2.2px; background: #e0b934; }
+</style>
+</head>
+<body>
+<div id="sidebar">
+  <div class="mark"><span>EM</span><span class="struck"><span>M</span><span class="strike"></span></span><span>END</span></div>
+  <div class="tag">Offline save editor</div>
+  <div class="rule"></div>
+  <div class="notes"><b>&#9679;</b> backs up first<br><b>&#9679;</b> checks each write<br><b>&#9679;</b> stays offline</div>
+</div>
+<div id="header">
+  <div class="mark"><span>EM</span><span class="struck"><span>M</span><span class="strike"></span></span><span>END</span></div>
+</div>
+</body>
+</html>

@@ -46,6 +46,13 @@
     <span class="kbd">Ctrl K</span>
   </label>
   <span class="offline" title="Emend makes no network connections"><span class="dot"></span>offline</span>
+  <button class="gear" class:on={app.screen === "settings"} aria-label="Settings" title="Settings" onclick={() => go("settings")}>
+    <svg viewBox="0 0 20 20" width="17" height="17" aria-hidden="true">
+      <path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"
+        d="M8.6 2.5h2.8l.4 2.1 1.5.9 2-.8 1.4 2.4-1.6 1.4v1.8l1.6 1.4-1.4 2.4-2-.8-1.5.9-.4 2.1H8.6l-.4-2.1-1.5-.9-2 .8-1.4-2.4 1.6-1.4V9.1L3.3 7.7l1.4-2.4 2 .8 1.5-.9z" />
+      <circle cx="10" cy="10" r="2.4" fill="none" stroke="currentColor" stroke-width="1.6" />
+    </svg>
+  </button>
 </header>
 
 <style>
@@ -63,5 +70,8 @@
   .cmd input::placeholder { color: var(--muted); }
   .cmd .kbd { background: #2a3050; color: var(--muted); padding: 2px 6px; border-radius: 5px; }
   .offline { display: flex; align-items: center; gap: 7px; font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .gear { margin-left: -6px; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; border: 0; background: none; color: var(--muted); }
+  .gear:hover { color: var(--text); }
+  .gear.on { background: var(--raised); color: var(--text); }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--progress); }
 </style>
