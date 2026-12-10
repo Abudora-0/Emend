@@ -3,7 +3,8 @@
 
 use base64::Engine;
 use emend_classify::{classify, rule_name, Guess, Lens, Options, Reason, Rule};
-use emend_formats::renpy_fix::{diagnose, position, Finding, Script};
+use emend_formats::renpy_fix::{diagnose, position, Diagnosis, Finding, Script};
+use emend_formats::renpy_rescue::{self, assess, Fix, Rescue};
 use emend_formats::renpy_trace::{num_text, status, Atom, Flow, Group, Val};
 use emend_formats::{open, verify_roundtrip, DocInfo, SaveDoc};
 use emend_library::{Game, SaveEntry};
@@ -640,6 +641,47 @@ struct FixScan {
     compiled: usize,
     unreadable: usize,
     saves: Vec<FixSave>,
+    rescue: Option<Rescue>,
+}
+
+/// Every Ren'Py save in `save_dir` as the screen lists it, and the diagnoses
+/// the game-wide fixes are decided from.
+fn check_saves(save_dir: &Path, script: &Script) -> (Vec<FixSave>, Vec<Diagnosis>) {
+    let mut saves = Vec::new();
+    let mut diagnoses = Vec::new();
+    for s in emend_library::saves_in(save_dir).into_iter().filter(|s| s.file_name.ends_with(".save")) {
+        let mut save = FixSave { path: s.path, file_name: s.file_name, slot: s.slot, version: None, findings: Vec::new(), error: None };
+        match fs::read(&save.path).map_err(err).and_then(|b| diagnose(&b, script).map_err(err)) {
+            Ok(d) => {
+                save.version = d.save_version.clone();
+                save.findings = d.findings.clone();
+                diagnoses.push(d);
+            }
+            Err(e) => save.error = Some(e),
+        }
+        saves.push(save);
+    }
+    (saves, diagnoses)
+}
+
+/// Adds or removes one load fix in the game folder. What it does is worked out
+/// again here from the game and the saves, never taken from the screen.
+#[tauri::command]
+async fn rescue_set(state: State<'_, AppState>, save_dir: PathBuf, fix: Fix, on: bool) -> CmdResult<()> {
+    let game_dir = game_dir_for(&state, &save_dir).ok_or("the game folder is not known")?;
+    if fix == Fix::LooseScripts && emend_safe::running_game(Some(&game_dir), None).is_some() {
+        return Err("close the game first, then try again".into());
+    }
+    if on {
+        let script = script_for(&state, &game_dir, true).await?;
+        let (_, diagnoses) = check_saves(&save_dir, &script);
+        renpy_rescue::apply(&game_dir, fix, &assess(&game_dir, &script, &diagnoses)).map_err(err)?;
+    } else {
+        renpy_rescue::undo(&game_dir, fix).map_err(err)?;
+    }
+    state.scripts.lock().unwrap().remove(&game_dir);
+    state.flows.lock().unwrap().remove(&game_dir);
+    Ok(())
 }
 
 /// Reads the game's current script and checks every save in `save_dir`
@@ -647,21 +689,13 @@ struct FixScan {
 #[tauri::command]
 async fn fix_scan(state: State<'_, AppState>, save_dir: PathBuf, rescan: bool) -> CmdResult<FixScan> {
     let Some(game_dir) = game_dir_for(&state, &save_dir) else {
-        return Ok(FixScan { game_dir: None, game_version: None, files: 0, compiled: 0, unreadable: 0, saves: Vec::new() });
+        return Ok(FixScan { game_dir: None, game_version: None, files: 0, compiled: 0, unreadable: 0, saves: Vec::new(), rescue: None });
     };
     let script = script_for(&state, &game_dir, rescan).await?;
-    let saves = emend_library::saves_in(&save_dir)
-        .into_iter()
-        .filter(|s| s.file_name.ends_with(".save"))
-        .map(|s| {
-            let (version, findings, error) = match fs::read(&s.path).map_err(err).and_then(|b| diagnose(&b, &script).map_err(err)) {
-                Ok(d) => (d.save_version, d.findings, None),
-                Err(e) => (None, Vec::new(), Some(e)),
-            };
-            FixSave { path: s.path, file_name: s.file_name, slot: s.slot, version, findings, error }
-        })
-        .collect();
+    let (saves, diagnoses) = check_saves(&save_dir, &script);
+    let rescue = Some(assess(&game_dir, &script, &diagnoses));
     Ok(FixScan {
+        rescue,
         game_dir: Some(game_dir),
         game_version: script.version.clone(),
         files: script.files,
@@ -965,6 +999,7 @@ pub fn run() {
             fix_scan,
             set_game_dir,
             fix_write,
+            rescue_set,
             trace,
             about,
             reveal,

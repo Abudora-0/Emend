@@ -79,6 +79,19 @@ condition. "Stage in Editor" stages the values it is short of, and you review an
 Only choices and numbers are shown, never story text. Menus built in custom code and random
 events are reported but not followed.
 
+### When a Ren'Py game will not load a save
+
+Save Fix also reads the game's `traceback.txt` and looks for causes that no change to a save can solve. Fixes go into the game folder, never into a save, and each one can be undone.
+
+| Cause | What Emend does | Status |
+| --- | --- | --- |
+| Saves use classes the game no longer has (often a removed mod) | Adds `game/zz_emend_old_names.rpy` with empty stand-ins | Confirmed in game |
+| The line a save stopped at is gone | Adds `game/zz_emend_load_recovery.rpy`, which resumes at the last remembered line of dialogue | Confirmed in game |
+| Loose scripts override the ones in the game's archive | Moves them to `emend-removed-scripts` beside `game` | Untested |
+| The save is from a newer version of the game | Says so | |
+
+Anything else is reported with the error line and a button to copy the report.
+
 ## Supported formats
 
 | Format | Files |

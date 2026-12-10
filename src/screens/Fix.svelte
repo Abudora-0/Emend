@@ -1,6 +1,6 @@
 <script lang="ts">
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
-  import { api, errorText, type Finding, type FixSave, type FixScan, type Game } from "../lib/api";
+  import { api, errorText, type Finding, type FixSave, type FixScan, type Game, type LoadFix, type LoadIssue } from "../lib/api";
   import { initial } from "../lib/format";
   import { app } from "../lib/store.svelte";
 
@@ -112,6 +112,48 @@
     }
   }
 
+  let applying = $state<LoadFix | null>(null);
+
+  const FIX_OF: Record<LoadIssue["kind"], LoadFix | null> = {
+    missing_names: "old_names",
+    loose_scripts: "loose_scripts",
+    resume_lost: "recovery",
+    newer_saves: null,
+  };
+  const FIX_NAME: Record<LoadFix, string> = {
+    old_names: "Placeholder classes for missing names",
+    recovery: "Recovery script for lost resume points",
+    loose_scripts: "Overriding script files moved out",
+  };
+
+  const rescue = $derived(scan?.rescue ?? null);
+  /** Fixes in place whose problem no longer shows, so they can still be undone. */
+  const settled = $derived((rescue?.applied ?? []).filter((a) => !rescue?.issues.some((i) => FIX_OF[i.kind] === a)));
+  const unknownError = $derived(rescue?.last_error && !rescue.last_error.recognised ? rescue.last_error : null);
+
+  async function setFix(fix: LoadFix, on: boolean) {
+    if (!gameDir) return;
+    applying = fix;
+    try {
+      await api.rescueSet(gameDir, fix, on);
+      app.notify("ok", on ? "Fix added. Start the game and load a save." : "Fix removed.");
+      await load(gameDir, true);
+    } catch (e) {
+      app.notify("error", errorText(e));
+    } finally {
+      applying = null;
+    }
+  }
+
+  async function copyReport(text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      app.notify("ok", "Error report copied.");
+    } catch (e) {
+      app.notify("error", errorText(e));
+    }
+  }
+
   const subtitle = $derived(
     [
       game?.name ?? "No Ren'Py game",
@@ -152,7 +194,7 @@
     <p class="h">Where is {game?.name} installed?</p>
     <p class="muted">
       Save Fix compares each save with the game's current script, so it needs the game's folder: the one with the
-      game's .exe and a folder called game. Emend only reads it.
+      game's .exe and a folder called game. Emend changes nothing there unless you apply a load fix.
     </p>
     <button class="btn primary" onclick={locate}>Locate game folder</button>
   </div>
@@ -176,6 +218,93 @@
     </nav>
 
     <div class="main">
+      {#if rescue && (rescue.issues.length || settled.length || unknownError)}
+        <div class="eyebrow">Loading in this game</div>
+        {#each rescue.issues as issue (issue.kind)}
+          {@const fix = FIX_OF[issue.kind]}
+          {@const on = !!fix && rescue.applied.includes(fix)}
+          <div class="card">
+            {#if issue.kind === "missing_names"}
+              <div class="head">
+                <span class="ftitle">Saves use names the game no longer has</span>
+                <span class="tag sure">Confirmed</span>
+              </div>
+              <p>
+                {#if issue.names.length}
+                  <span class="code">{list(issue.names)}</span> {issue.names.length === 1 ? "is" : "are"} gone, often because a mod
+                  was removed. Emend adds an empty stand-in for each, only where the game has none of its own.
+                {/if}
+                {#if issue.unsupported.length}
+                  <span class="code">{list(issue.unsupported)}</span> cannot be recreated safely and {issue.unsupported.length === 1 ? "is" : "are"} left out.
+                {/if}
+              </p>
+            {:else if issue.kind === "newer_saves"}
+              <div class="head">
+                <span class="ftitle">{plural(issue.saves, "save is", "saves are")} from a newer version</span>
+                <span class="tag harmless">Advice</span>
+              </div>
+              <p>
+                Made with game <span class="code">{issue.save_version}</span>, and this install is
+                <span class="code">{scan?.game_version}</span>. No change here can load them. Get that version of the game or a newer one.
+              </p>
+            {:else if issue.kind === "loose_scripts"}
+              <div class="head">
+                <span class="ftitle">Loose scripts replace the game's own</span>
+                <span class="tag unsure">Untested</span>
+              </div>
+              <p>
+                <span class="code">{list(issue.files)}</span> override files in the game's archive. Without them,
+                {plural(issue.freed, "stuck save", "stuck saves")} would match again. Emend moves them beside the game folder, and
+                undo puts them back. If they belong to a mod, its changes are gone until then.
+              </p>
+            {:else if issue.kind === "resume_lost"}
+              <div class="head">
+                <span class="ftitle">{issue.saves ? plural(issue.saves, "save has", "saves have") : "The game reports saves with"} no place to resume</span>
+                <span class="tag {issue.handler ? 'harmless' : 'sure'}">{issue.handler ? "Already handled" : "Confirmed"}</span>
+              </div>
+              <p>
+                {#if issue.handler}
+                  The game's scripts already say what to do when a save cannot resume, so Emend leaves that alone.
+                {:else}
+                  The lines they stopped at are gone from the script. Emend adds a script that resumes at the last line of
+                  dialogue the save remembers, or at the start of that part of the story. A save stopped inside a side scene can
+                  end at the main menu.
+                {/if}
+              </p>
+            {/if}
+            {#if fix && !(issue.kind === "resume_lost" && issue.handler) && !(issue.kind === "missing_names" && !issue.names.length)}
+              <div class="act">
+                <button class="btn small" class:primary={!on} onclick={() => setFix(fix, !on)} disabled={applying !== null}>
+                  {applying === fix ? "Working..." : on ? "Undo this fix" : "Apply fix"}
+                </button>
+                {#if on}<span class="hint">In place.</span>{/if}
+              </div>
+            {/if}
+          </div>
+        {/each}
+        {#each settled as fix (fix)}
+          <div class="card">
+            <div class="head"><span class="ftitle">{FIX_NAME[fix]}</span><span class="tag harmless">In place</span></div>
+            <div class="act">
+              <button class="btn small" onclick={() => setFix(fix, false)} disabled={applying !== null}>
+                {applying === fix ? "Working..." : "Undo this fix"}
+              </button>
+            </div>
+          </div>
+        {/each}
+        {#if unknownError}
+          <div class="card">
+            <div class="head"><span class="ftitle">The game's last error is not one Emend can fix</span><span class="tag choice">Unknown</span></div>
+            <p><span class="code">{unknownError.message}</span></p>
+            <div class="act">
+              <button class="btn small" onclick={() => copyReport(unknownError.report)}>Copy error report</button>
+              <span class="hint">From traceback.txt in the game folder.</span>
+            </div>
+          </div>
+        {/if}
+        <div class="eyebrow">This save</div>
+      {/if}
+
       {#if failure}
         <p class="msg error">{failure}</p>
       {:else if save}
@@ -212,6 +341,9 @@
                 longer defines, so the game cannot load it.
                 {#if f.suggested}This version calls it <span class="code">store.{f.suggested}</span>, which sets the same fields. Emend can point the save at the new name.{/if}
               </p>
+              {#if rescue?.applied.includes("old_names")}
+                <p class="hint">The stand-in added under "Loading in this game" covers this class, so it no longer blocks loading.</p>
+              {/if}
               {#if f.candidates.length}
                 <label class="choose">
                   <span class="hint">Point it at</span>
@@ -231,7 +363,7 @@
               {#if f.steps_back === null}
                 <p>
                   The line this save stopped at, and every earlier point in its history, are gone from the script. Ren'Py will
-                  probably refuse to load it. Emend cannot move a save to a new line yet, so an earlier save may be the way back.
+                  probably refuse to load it. Changing the save cannot help; see "Loading in this game" above.
                 </p>
               {:else}
                 <p>
@@ -334,6 +466,9 @@
   .tag.auto { background: var(--butter-wash); color: var(--butter); }
   .tag.choice { background: #44303f; color: var(--unsure); }
   .tag.harmless { background: #243e48; color: var(--progress); }
+  .tag.sure { background: var(--butter-wash); color: var(--butter); }
+  .tag.unsure { background: var(--well); color: var(--money); }
+  .act { display: flex; align-items: center; gap: 10px; }
   .code { font-family: var(--mono); font-size: 12px; padding: 1px 5px; border-radius: 5px; background: var(--well); color: var(--text); }
   .choose { display: flex; align-items: center; gap: 10px; }
   .choose .select { max-width: 380px; }

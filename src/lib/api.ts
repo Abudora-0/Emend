@@ -28,9 +28,20 @@ export type Finding =
   | { kind: "resume_missing"; steps_back: number | null }
   | { kind: "new_variables"; names: string[] }
   | { kind: "leftovers"; names: string[] };
+export type LoadFix = "old_names" | "recovery" | "loose_scripts";
+export type LoadIssue =
+  | { kind: "missing_names"; names: string[]; unsupported: string[] }
+  | { kind: "newer_saves"; saves: number; save_version: string }
+  | { kind: "loose_scripts"; files: string[]; freed: number }
+  | { kind: "resume_lost"; saves: number; handler: boolean };
+export interface Rescue {
+  last_error: { message: string; report: string; recognised: boolean } | null;
+  issues: LoadIssue[];
+  applied: LoadFix[];
+}
 export interface FixSave { path: string; file_name: string; slot: string; version: string | null; findings: Finding[]; error: string | null }
 export interface FixScan {
-  game_dir: string | null; game_version: string | null; files: number; compiled: number; unreadable: number; saves: FixSave[];
+  game_dir: string | null; game_version: string | null; files: number; compiled: number; unreadable: number; saves: FixSave[]; rescue: Rescue | null;
 }
 export type Effect = { var: string } & ({ op: "add"; by: number } | { op: "set"; to: number | boolean | string });
 export interface TraceChoice { text: string; cond: string | null; effects: Effect[]; score: number; best: boolean }
@@ -83,6 +94,7 @@ export const api = {
   importProfile: (game: string, path: string) => invoke<ProfileOut>("import_profile", { game, path }),
   fixScan: (saveDir: string, rescan: boolean) => invoke<FixScan>("fix_scan", { saveDir, rescan }),
   setGameDir: (saveDir: string, dir: string) => invoke<void>("set_game_dir", { saveDir, dir }),
+  rescueSet: (saveDir: string, fix: LoadFix, on: boolean) => invoke<void>("rescue_set", { saveDir, fix, on }),
   fixWrite: (path: string, renames: [string, string][]) => invoke<{ path: string; slot: string }>("fix_write", { path, renames }),
   trace: (session: number, goal: number | null, rescan: boolean) => invoke<TraceOut>("trace", { session, goal, rescan }),
   about: () => invoke<About>("about"),

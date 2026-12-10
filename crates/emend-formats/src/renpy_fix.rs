@@ -10,7 +10,7 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Cursor, Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::{Path, PathBuf, MAIN_SEPARATOR};
 
 /// What the game's current script defines, gathered from `.rpy` sources,
 /// compiled `.rpyc` files and `.rpa` archives.
@@ -35,7 +35,16 @@ pub struct Script {
     pub trees: Vec<crate::renpy_trace::Tree>,
     /// The label each compiled statement belongs to.
     pub node_label: HashMap<(String, i64, i64), String>,
-    in_engine: bool,
+    /// Functions defined with `def`.
+    pub defs: HashSet<String>,
+    /// The game itself handles a save that fails to load.
+    pub load_handler: bool,
+    /// Loose compiled scripts in `game` that override a file inside an
+    /// archive, with their sources, relative to `game`.
+    pub overrides: Vec<String>,
+    /// Statement names the game would have without those loose files.
+    pub archive_nodes: HashSet<(String, i64, i64)>,
+    pub(crate) in_engine: bool,
 }
 
 const MAX_FILE: u64 = 64 * 1024 * 1024;
@@ -50,10 +59,45 @@ impl Script {
         if let Some(common) = game.parent().map(|r| r.join("renpy").join("common")).filter(|c| c.is_dir()) {
             walk(&common, &mut files, 0);
         }
+        // Emend's own fix files are not part of the game's script.
+        files.retain(|p| !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(crate::renpy_rescue::PREFIX)));
         let mut s = Script::default();
         let loose = files.iter().filter(|p| ext(p) != "rpa").count();
         let sources: HashSet<PathBuf> = files.iter().filter(|p| ext(p) == "rpy").map(|p| p.with_extension("")).collect();
         let engine = game.parent().map(|r| r.join("renpy"));
+        // A loose compiled script replaces the file of the same path in an archive.
+        let compiled: HashMap<String, &PathBuf> = files
+            .iter()
+            .filter(|p| ext(p) == "rpyc")
+            .filter_map(|p| Some((p.strip_prefix(&game).ok()?.to_string_lossy().replace(MAIN_SEPARATOR, "/"), p)))
+            .collect();
+        let indexes: Vec<(&PathBuf, Vec<RpaEntry>)> = files
+            .iter()
+            .filter(|p| ext(p) == "rpa")
+            .filter_map(|p| match rpa_entries(p) {
+                Ok(entries) => Some((p, entries)),
+                Err(_) => {
+                    s.unreadable += 1;
+                    None
+                }
+            })
+            .collect();
+        let archived: HashSet<&str> = indexes.iter().flat_map(|(_, e)| e.iter().map(|e| e.name.as_str())).collect();
+        let overriding: HashSet<&PathBuf> = compiled
+            .iter()
+            .filter(|(name, _)| archived.contains(name.as_str()))
+            .map(|(_, p)| *p)
+            .collect();
+        for (name, p) in compiled.iter().filter(|(_, p)| overriding.contains(*p)) {
+            // The source has to go with it, or the game compiles it again.
+            if sources.contains(&p.with_extension("")) {
+                s.overrides.push(name.trim_end_matches('c').to_string());
+            }
+            s.overrides.push(name.clone());
+        }
+        s.overrides.sort();
+
+        let mut override_nodes = HashSet::new();
         for p in &files {
             s.in_engine = engine.as_ref().is_some_and(|e| p.starts_with(e));
             match ext(p).as_str() {
@@ -64,14 +108,24 @@ impl Script {
                 "rpyc" => {
                     let has_source = sources.contains(&p.with_extension(""));
                     match fs::read(p) {
+                        Ok(b) if overriding.contains(p) => {
+                            let kept = std::mem::take(&mut s.nodes);
+                            s.add_compiled(&b, has_source);
+                            override_nodes.extend(std::mem::replace(&mut s.nodes, kept));
+                        }
                         Ok(b) => s.add_compiled(&b, has_source),
                         Err(_) => s.unreadable += 1,
                     }
                 }
-                "rpa" => s.add_archive(p),
                 _ => continue,
             }
         }
+        s.in_engine = false;
+        for (path, entries) in &indexes {
+            s.add_archive(path, entries, &compiled);
+        }
+        s.archive_nodes.extend(s.nodes.iter().cloned());
+        s.nodes.extend(override_nodes);
         s.files += loose;
         s
     }
@@ -80,14 +134,12 @@ impl Script {
         self.labels.is_empty() && self.classes.is_empty() && self.words.is_empty()
     }
 
-    fn add_archive(&mut self, path: &Path) {
-        let Ok(entries) = rpa_entries(path) else {
+    fn add_archive(&mut self, path: &Path, entries: &[RpaEntry], loose: &HashMap<String, &PathBuf>) {
+        let Ok(mut f) = fs::File::open(path) else {
             self.unreadable += 1;
             return;
         };
-        let Ok(mut f) = fs::File::open(path) else { return };
-        let sources: HashSet<String> =
-            entries.iter().filter(|e| e.name.ends_with(".rpy")).map(|e| e.name.trim_end_matches(".rpy").to_string()).collect();
+        let sources: HashSet<&str> = entries.iter().filter_map(|e| e.name.strip_suffix(".rpy")).collect();
         for e in entries {
             let kind = if e.name.ends_with(".rpyc") {
                 "rpyc"
@@ -104,6 +156,11 @@ impl Script {
             self.files += 1;
             if kind == "rpy" {
                 self.add_source(&String::from_utf8_lossy(&buf));
+            } else if loose.contains_key(&e.name) {
+                // The game never runs this one, but would if the loose file went.
+                let mut hidden = Script::default();
+                hidden.add_compiled(&buf, true);
+                self.archive_nodes.extend(hidden.nodes);
             } else {
                 let has_source = sources.contains(e.name.trim_end_matches(".rpyc"));
                 self.add_compiled(&buf, has_source);
@@ -114,6 +171,7 @@ impl Script {
     fn add_source(&mut self, text: &str) {
         if !self.in_engine {
             self.sources.push(text.to_string());
+            self.load_handler |= text.contains("load_failed_label");
         }
         self.add_words(text);
         self.add_classes(text);
@@ -156,7 +214,8 @@ impl Script {
             match obj {
                 PObj::Scalar { value: Value::Str(s), .. } if !has_source => {
                     self.add_words(s);
-                    if s.contains("class ") {
+                    self.load_handler |= !self.in_engine && s.contains("load_failed_label");
+                    if s.contains("class ") || s.contains("def ") {
                         self.add_classes(s);
                     }
                 }
@@ -223,6 +282,10 @@ impl Script {
                 if indent <= *at {
                     current = None;
                 }
+            }
+            if let Some(rest) = t.strip_prefix("def ") {
+                let name: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+                self.defs.insert(name);
             }
             if let Some(rest) = t.strip_prefix("class ") {
                 let name: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
@@ -444,6 +507,16 @@ pub struct Diagnosis {
     pub save_version: Option<String>,
     pub game_version: Option<String>,
     pub findings: Vec<Finding>,
+    /// Store classes and functions the save refers to that the script does not
+    /// define, as `(module, name)`.
+    #[serde(skip)]
+    pub undefined: Vec<(String, String)>,
+    /// No point in the save's history exists in the script.
+    #[serde(skip)]
+    pub stuck: bool,
+    /// Stuck, but would load without the loose files overriding the archives.
+    #[serde(skip)]
+    pub stuck_by_override: bool,
 }
 
 /// Names the engine keeps in the store on its own.
@@ -519,9 +592,23 @@ pub fn diagnose(save: &[u8], script: &Script) -> Result<Diagnosis> {
         }
     }
 
-    if let Some(steps_back) = resume_check(&p, script) {
+    let resume = resume_check(&p, script, &script.nodes);
+    if let Some(steps_back) = resume {
         findings.push(Finding::ResumeMissing { steps_back });
     }
+    let stuck = resume == Some(None);
+    let stuck_by_override =
+        stuck && !script.overrides.is_empty() && !matches!(resume_check(&p, script, &script.archive_nodes), Some(None));
+    let undefined = if script.is_empty() {
+        Vec::new()
+    } else {
+        p.globals
+            .iter()
+            .filter(|g| g.module == "store" || g.module.starts_with("store."))
+            .filter(|g| !script.classes.contains_key(&g.name) && !script.defs.contains(&g.name))
+            .map(|g| (g.module.clone(), g.name.clone()))
+            .collect()
+    };
 
     let roots = store_names(&p);
     if !script.is_empty() {
@@ -543,7 +630,7 @@ pub fn diagnose(save: &[u8], script: &Script) -> Result<Diagnosis> {
         }
     }
 
-    Ok(Diagnosis { save_version, game_version: script.version.clone(), findings })
+    Ok(Diagnosis { save_version, game_version: script.version.clone(), findings, undefined, stuck, stuck_by_override })
 }
 
 /// Top level store variable names in a save.
@@ -563,8 +650,8 @@ fn store_names(p: &Pickle) -> Vec<String> {
 /// None when the newest one exists or the script has no statement names.
 /// Some(Some(n)) when Ren'Py has to go back n entries, Some(None) when no
 /// entry can be resumed.
-fn resume_check(p: &Pickle, script: &Script) -> Option<Option<usize>> {
-    if script.nodes.is_empty() {
+fn resume_check(p: &Pickle, script: &Script, nodes: &HashSet<(String, i64, i64)>) -> Option<Option<usize>> {
+    if nodes.is_empty() {
         return None;
     }
     let PObj::Tuple(parts) = &p.objs[p.root] else { return None };
@@ -577,7 +664,7 @@ fn resume_check(p: &Pickle, script: &Script) -> Option<Option<usize>> {
         Some(match &p.objs[current] {
             PObj::Tuple(t) if t.len() == 3 => {
                 let key = (str_of(p, t[0])?.to_string(), int_of(p, t[1])?, int_of(p, t[2])?);
-                script.nodes.contains(&key)
+                nodes.contains(&key)
             }
             PObj::Scalar { value: Value::Str(s), .. } => script.labels.contains(s),
             _ => return None,
