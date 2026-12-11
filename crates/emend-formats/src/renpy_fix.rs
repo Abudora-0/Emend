@@ -26,6 +26,8 @@ pub struct Script {
     /// Every identifier that appears anywhere in the script.
     pub words: HashSet<String>,
     pub version: Option<String>,
+    /// `config.save_directory`, the name of the game's shared save folder.
+    pub save_directory: Option<String>,
     pub files: usize,
     pub compiled: usize,
     pub unreadable: usize,
@@ -39,6 +41,8 @@ pub struct Script {
     pub defs: HashSet<String>,
     /// The game itself handles a save that fails to load.
     pub load_handler: bool,
+    /// A loose script added to the game, by hand or by a mod, that does.
+    pub added_handler: Option<String>,
     /// Loose compiled scripts in `game` that override a file inside an
     /// archive, with their sources, relative to `game`.
     pub overrides: Vec<String>,
@@ -102,7 +106,15 @@ impl Script {
             s.in_engine = engine.as_ref().is_some_and(|e| p.starts_with(e));
             match ext(p).as_str() {
                 "rpy" => match fs::read_to_string(p) {
-                    Ok(t) => s.add_source(&t),
+                    Ok(t) => {
+                        let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        let handled = s.load_handler;
+                        s.add_source(&t);
+                        if added_script(&name) && t.contains("load_failed_label") {
+                            s.load_handler = handled;
+                            s.added_handler = Some(name);
+                        }
+                    }
                     Err(_) => s.unreadable += 1,
                 },
                 "rpyc" => {
@@ -192,6 +204,10 @@ impl Script {
                 if self.version.is_none() {
                     self.version = quoted(rest);
                 }
+            } else if let Some(rest) = t.strip_prefix("define config.save_directory") {
+                if self.save_directory.is_none() {
+                    self.save_directory = quoted(rest);
+                }
             }
         }
     }
@@ -250,9 +266,12 @@ impl Script {
                             self.defaults.push(v.to_string());
                         }
                     }
-                    if class == "renpy.ast.Define" && store == "store.config" && text("varname") == Some("version") {
-                        if let Some(code) = a.get("code") {
-                            self.version = self.version.take().or_else(|| first_str(&p, *code).and_then(|s| quoted(&s)));
+                    if class == "renpy.ast.Define" && store == "store.config" {
+                        let value = || a.get("code").and_then(|&c| first_str(&p, c)).and_then(|s| quoted(&s));
+                        match text("varname") {
+                            Some("version") => self.version = self.version.take().or_else(value),
+                            Some("save_directory") => self.save_directory = self.save_directory.take().or_else(value),
+                            _ => {}
                         }
                     }
                 }
@@ -308,6 +327,12 @@ impl Script {
             }
         }
     }
+}
+
+/// Patches and mods name their files to load last or say what they are for.
+fn added_script(file_name: &str) -> bool {
+    let lower = file_name.to_ascii_lowercase();
+    lower.starts_with("zz") || lower.contains("recovery")
 }
 
 fn ext(p: &Path) -> String {
@@ -517,6 +542,15 @@ pub struct Diagnosis {
     /// Stuck, but would load without the loose files overriding the archives.
     #[serde(skip)]
     pub stuck_by_override: bool,
+    /// The save stopped at, or passed, a statement this script has. Names are
+    /// stamped with the time they were first compiled, so only the same game
+    /// shares them.
+    #[serde(skip)]
+    pub shares_statement: bool,
+    /// How many of the save's own variables the script mentions, and how many
+    /// it has.
+    #[serde(skip)]
+    pub variables: (usize, usize),
 }
 
 /// Names the engine keeps in the store on its own.
@@ -611,6 +645,9 @@ pub fn diagnose(save: &[u8], script: &Script) -> Result<Diagnosis> {
     };
 
     let roots = store_names(&p);
+    let own: Vec<&String> = roots.iter().filter(|n| !n.starts_with('_') && !ENGINE_NAMES.contains(&n.as_str())).collect();
+    let variables = (own.iter().filter(|n| script.words.contains(n.as_str())).count(), own.len());
+    let shares_statement = shares_statement(&p, script);
     if !script.is_empty() {
         let have: HashSet<&str> = roots.iter().map(String::as_str).collect();
         let mut new: Vec<String> = script.defaults.iter().filter(|d| !have.contains(d.as_str())).cloned().collect();
@@ -630,7 +667,16 @@ pub fn diagnose(save: &[u8], script: &Script) -> Result<Diagnosis> {
         }
     }
 
-    Ok(Diagnosis { save_version, game_version: script.version.clone(), findings, undefined, stuck, stuck_by_override })
+    Ok(Diagnosis {
+        save_version,
+        game_version: script.version.clone(),
+        findings,
+        undefined,
+        stuck,
+        stuck_by_override,
+        shares_statement,
+        variables,
+    })
 }
 
 /// Top level store variable names in a save.
@@ -675,6 +721,25 @@ fn resume_check(p: &Pickle, script: &Script, nodes: &HashSet<(String, i64, i64)>
         true => None,
         false => Some(newest.iter().position(|&rb| exists(rb) == Some(true))),
     }
+}
+
+/// True when any rollback entry is a statement of this game's script. The
+/// engine's own statements do not count, every game on that engine has them.
+fn shares_statement(p: &Pickle, script: &Script) -> bool {
+    let PObj::Tuple(parts) = &p.objs[p.root] else { return false };
+    let Some(&log) = parts.get(1) else { return false };
+    let Some(&list) = attrs(p, log).get("log") else { return false };
+    let PObj::List(rollbacks) = &p.objs[list] else { return false };
+    rollbacks.iter().any(|&rb| {
+        let current = attrs(p, rb).get("context").and_then(|&c| attrs(p, c).get("current").copied());
+        let Some(PObj::Tuple(t)) = current.map(|c| &p.objs[c]) else { return false };
+        let [file, version, serial] = t.as_slice() else { return false };
+        let (Some(file), Some(version), Some(serial)) = (str_of(p, *file), int_of(p, *version), int_of(p, *serial)) else {
+            return false;
+        };
+        let key = (file.to_string(), version, serial);
+        !file.starts_with("renpy/") && (script.nodes.contains(&key) || script.archive_nodes.contains(&key))
+    })
 }
 
 /// The name of every statement nested under `root`.

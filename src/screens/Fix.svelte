@@ -61,6 +61,29 @@
     }
   }
 
+  async function openGame() {
+    const dir = await openDialog({ directory: true, title: "Pick the folder where a Ren'Py game is installed" });
+    if (typeof dir !== "string") return;
+    try {
+      const saveDir = await api.openGame(dir);
+      await app.refreshLibrary();
+      if (saveDir === gameDir) await load(saveDir, true);
+      else gameDir = saveDir;
+    } catch (e) {
+      app.notify("error", errorText(e));
+    }
+  }
+
+  async function resetFolder() {
+    if (!gameDir) return;
+    try {
+      await api.resetGameDir(gameDir);
+      await load(gameDir, true);
+    } catch (e) {
+      app.notify("error", errorText(e));
+    }
+  }
+
   function needsWork(f: Finding) {
     return f.kind === "class_missing" || (f.kind === "resume_missing" && f.steps_back === null);
   }
@@ -127,6 +150,9 @@
   };
 
   const rescue = $derived(scan?.rescue ?? null);
+  /** The chosen folder holds some other game, so nothing is compared with it. */
+  const foreign = $derived(rescue?.matches === false);
+  const gameVersion = $derived(foreign ? null : scan?.game_version);
   /** Fixes in place whose problem no longer shows, so they can still be undone. */
   const settled = $derived((rescue?.applied ?? []).filter((a) => !rescue?.issues.some((i) => FIX_OF[i.kind] === a)));
   const unknownError = $derived(rescue?.last_error && !rescue.last_error.recognised ? rescue.last_error : null);
@@ -157,7 +183,7 @@
   const subtitle = $derived(
     [
       game?.name ?? "No Ren'Py game",
-      scan?.game_version && `game ${scan.game_version}`,
+      gameVersion && `game ${gameVersion}`,
       save && (save.version ? `${save.slot} from game ${save.version}` : save.slot),
     ]
       .filter(Boolean)
@@ -182,6 +208,7 @@
       {#each games as g (g.save_dir)}<option value={g.save_dir}>{g.name}</option>{/each}
     </select>
   {/if}
+  <button class="btn small opengame" onclick={openGame}>Open a game folder</button>
 </div>
 
 {#if !games.length}
@@ -209,20 +236,40 @@
         {@const work = s.findings.filter(needsWork).length}
         <button class="save" class:on={s.path === selected} aria-current={s.path === selected ? "true" : undefined} onclick={() => { selected = s.path; written = null; }}>
           <span class="name">{s.slot}</span>
-          <span class="mono muted small" class:old={s.version && scan?.game_version && s.version !== scan.game_version}>{versionNote(s)}</span>
-          <span class="state" class:bad={work || s.error} class:ok={!s.findings.length && !s.error}>
-            {s.error ? "cannot read" : s.findings.length ? plural(s.findings.length, "finding", "findings") : "healthy"}
+          <span class="mono muted small" class:old={s.version && gameVersion && s.version !== gameVersion}>{versionNote(s)}</span>
+          <span class="state" class:bad={work || s.error} class:ok={!foreign && !s.findings.length && !s.error}>
+            {s.error ? "cannot read" : foreign ? "not checked" : s.findings.length ? plural(s.findings.length, "finding", "findings") : "healthy"}
           </span>
         </button>
       {/each}
     </nav>
 
     <div class="main">
+      {#if scan?.game_dir}
+        <div class="against">
+          <span class="mono muted">Compared with {scan.game_dir}</span>
+          <button class="link" onclick={locate}>Change install folder</button>
+          {#if scan.chosen}<button class="link" onclick={resetFolder}>Reset</button>{/if}
+        </div>
+      {/if}
+
+      {#if foreign}
+        <div class="card">
+          <div class="head"><span class="ftitle">This folder looks like a different game</span><span class="tag choice">Check folder</span></div>
+          <p>
+            These saves do not match the script in that folder, so nothing is compared or offered. Pick where
+            {game?.name} is installed, or open the other game on its own.
+          </p>
+        </div>
+      {/if}
+
       {#if rescue && (rescue.issues.length || settled.length || unknownError)}
         <div class="eyebrow">Loading in this game</div>
         {#each rescue.issues as issue (issue.kind)}
           {@const fix = FIX_OF[issue.kind]}
           {@const on = !!fix && rescue.applied.includes(fix)}
+          {@const handled = issue.kind === "resume_lost" && (issue.handler || !!issue.added)}
+          {@const nothing = handled || (issue.kind === "missing_names" && !issue.names.length)}
           <div class="card">
             {#if issue.kind === "missing_names"}
               <div class="head">
@@ -260,19 +307,22 @@
             {:else if issue.kind === "resume_lost"}
               <div class="head">
                 <span class="ftitle">{issue.saves ? plural(issue.saves, "save has", "saves have") : "The game reports saves with"} no place to resume</span>
-                <span class="tag {issue.handler ? 'harmless' : 'sure'}">{issue.handler ? "Already handled" : "Confirmed"}</span>
+                <span class="tag {handled ? 'harmless' : 'sure'}">{handled ? "Already handled" : "Confirmed"}</span>
               </div>
               <p>
-                {#if issue.handler}
+                {#if issue.added}
+                  <span class="code">{issue.added}</span> in the game folder already deals with this. It was added by hand or by a
+                  mod, not by Emend, so Emend leaves it alone.
+                {:else if issue.handler}
                   The game's scripts already say what to do when a save cannot resume, so Emend leaves that alone.
                 {:else}
                   The lines they stopped at are gone from the script. Emend adds a script that resumes at the last line of
                   dialogue the save remembers, or at the start of that part of the story. A save stopped inside a side scene can
-                  end at the main menu.
+                  end at the main menu, and one with nothing recognisable left still fails to load.
                 {/if}
               </p>
             {/if}
-            {#if fix && !(issue.kind === "resume_lost" && issue.handler) && !(issue.kind === "missing_names" && !issue.names.length)}
+            {#if fix && (on || !nothing)}
               <div class="act">
                 <button class="btn small" class:primary={!on} onclick={() => setFix(fix, !on)} disabled={applying !== null}>
                   {applying === fix ? "Working..." : on ? "Undo this fix" : "Apply fix"}
@@ -294,20 +344,25 @@
         {/each}
         {#if unknownError}
           <div class="card">
-            <div class="head"><span class="ftitle">The game's last error is not one Emend can fix</span><span class="tag choice">Unknown</span></div>
-            <p><span class="code">{unknownError.message}</span></p>
+            {#if unknownError.during_load}
+              <div class="head"><span class="ftitle">The game's last error is not one Emend can fix</span><span class="tag choice">Unknown</span></div>
+              <p><span class="code">{unknownError.message}</span></p>
+            {:else}
+              <div class="head"><span class="ftitle">The game's last error is not about loading</span><span class="tag harmless">Not a save error</span></div>
+              <p><span class="code">{unknownError.message}</span> did not happen while a save was loading, so Save Fix has nothing to change for it.</p>
+            {/if}
             <div class="act">
               <button class="btn small" onclick={() => copyReport(unknownError.report)}>Copy error report</button>
               <span class="hint">From traceback.txt in the game folder.</span>
             </div>
           </div>
         {/if}
-        <div class="eyebrow">This save</div>
+        {#if !foreign}<div class="eyebrow">This save</div>{/if}
       {/if}
 
       {#if failure}
         <p class="msg error">{failure}</p>
-      {:else if save}
+      {:else if save && !foreign}
         <div class="summary">
           <span><b>{counts.all}</b> {counts.all === 1 ? "finding" : "findings"}</span>
           <span><b>{counts.auto}</b> {counts.auto === 1 ? "fixes itself" : "fix themselves"}</span>
@@ -316,7 +371,6 @@
             {loading ? "Reading the script..." : `Read ${plural(scan?.files ?? 0, "script file", "script files")} from the game folder`}{#if scan?.unreadable}, {scan.unreadable} unreadable{/if}
           </span>
           <button class="link" onclick={() => gameDir && load(gameDir, true)} disabled={loading}>Read again</button>
-          <button class="link" onclick={locate}>Change folder</button>
         </div>
 
         {#if save.error}
@@ -392,7 +446,7 @@
             {/if}
           </div>
         {/each}
-      {:else if !loading}
+      {:else if !loading && !save}
         <p class="msg">No Ren'Py saves in this game's folder.</p>
       {/if}
     </div>
@@ -403,7 +457,9 @@
         {#each plan as [from, to] (from)}
           <div class="step"><span class="tick">✓</span><span>Point <span class="code">{from}</span> at <span class="code">store.{to}</span></span></div>
         {:else}
-          <p class="hint">{save?.findings.length ? "Nothing here needs a fixed copy." : "Pick a save with findings."}</p>
+          <p class="hint">
+            {foreign ? "Pick the right game folder first." : save?.findings.length ? "Nothing here needs a fixed copy." : "Pick a save with findings."}
+          </p>
         {/each}
         {#if save}
           <p class="hint">Your original {save.slot} is not touched. The fixed copy goes in the first free slot.</p>
@@ -434,6 +490,10 @@
   .title .mono { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .first { flex: none; border: 1px solid var(--line-strong); color: var(--muted); font-size: 11.5px; }
   .pickgame { margin-left: auto; width: 260px; flex: none; }
+  .opengame { flex: none; }
+  .first + .opengame { margin-left: auto; }
+  .against { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 11.5px; }
+  .against .mono { overflow-wrap: anywhere; }
   .empty { margin: auto; max-width: 480px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
   .empty p { margin: 0; line-height: 1.5; }
   .empty .btn { margin-top: 8px; }

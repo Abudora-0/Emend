@@ -18,6 +18,8 @@ const RECOVERY_FILE: &str = "zz_emend_load_recovery.rpy";
 const REMOVED_DIR: &str = "emend-removed-scripts";
 const MARKER: &str = "# Added by Emend.";
 const MAX_REPORT: u64 = 64 * 1024;
+/// Fewer variables than this say nothing about which game a save is from.
+const MIN_VARIABLES: usize = 5;
 
 /// Resumes a save that has no point left in the script at the last line of
 /// dialogue it remembers, and failing that at the start of that script file.
@@ -28,19 +30,22 @@ const RECOVERY_SCRIPT: &str = r#"# Added by Emend. Old saves can point at a scri
 init 999 python:
 
     def zz_emend_resume_point():
-        position = renpy.game.log.log[-1].context.current
-        if not isinstance(position, tuple):
-            return None
+        # A position is (file, version, serial), or just a label name. The
+        # newest one with a file says which part of the story this was.
+        positions = [r.context.current for r in renpy.game.log.log]
+        source = next((p[0] for p in reversed(positions) if isinstance(p, tuple)), None)
+        every = list(renpy.game.script.namemap.values())
+        nodes = [n for n in every if n.filename == source]
 
-        nodes = [n for n in renpy.game.script.namemap.values() if n.filename == position[0]]
-
-        # The same dialogue line, if the current script has it exactly once.
+        # The same dialogue line, if it appears exactly once: in the same file
+        # first, then anywhere, in case the file was renamed.
         recent = [_last_say_what] + [h.what for h in reversed(_history_list[-20:])]
-        says = [n for n in nodes if type(n).__name__ in ("Say", "TranslateSay")]
-        for line in recent:
-            found = [n for n in says if n.what == line]
-            if len(found) == 1:
-                return zz_emend_scene_before(found[0], nodes).name
+        for pool in (nodes, every):
+            says = [n for n in pool if type(n).__name__ in ("Say", "TranslateSay")]
+            for line in recent:
+                found = [n for n in says if line and n.what == line]
+                if len(found) == 1:
+                    return zz_emend_scene_before(found[0], [n for n in every if n.filename == found[0].filename]).name
 
         # Otherwise restart that script file from its first label.
         labels = [n for n in nodes if type(n).__name__ == "Label"]
@@ -82,9 +87,10 @@ pub enum Issue {
     NewerSaves { saves: usize, save_version: String },
     /// Loose compiled scripts hide the archived ones that old saves match.
     LooseScripts { files: Vec<String>, freed: usize },
-    /// Saves with no point left in the script. `handler` means the game
-    /// already deals with that itself, so Emend leaves it alone.
-    ResumeLost { saves: usize, handler: bool },
+    /// Saves with no point left in the script. `handler` means the game deals
+    /// with that itself, and `added` names a script someone added that does;
+    /// either way Emend leaves it alone.
+    ResumeLost { saves: usize, handler: bool, added: Option<String> },
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -94,18 +100,48 @@ pub struct LastError {
     /// The start of that file, for reporting an error Emend does not know.
     pub report: String,
     pub recognised: bool,
+    /// It happened while a save was loading.
+    pub during_load: bool,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Rescue {
+    /// The saves look like they belong to this game. Nothing is offered when
+    /// they do not, apart from undoing what is already there.
+    pub matches: bool,
     pub last_error: Option<LastError>,
     pub issues: Vec<Issue>,
     /// Fixes already in place.
     pub applied: Vec<Fix>,
 }
 
+/// Whether the saves in `save_dir` come from the game in `game_dir`. Saves
+/// inside the install are taken to be its own; elsewhere one of three things
+/// has to say so.
+pub fn belongs(game_dir: &Path, save_dir: &Path, script: &Script, saves: &[Diagnosis]) -> bool {
+    if save_dir == game_dir.join("game").join("saves") || saves.is_empty() {
+        return true;
+    }
+    // Ren'Py's shared save folder carries the game's own name for it.
+    let named = script.save_directory.as_deref().is_some_and(|d| {
+        !d.eq_ignore_ascii_case("saves") && save_dir.file_name().is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(d))
+    });
+    if named || saves.iter().any(|d| d.shares_statement) {
+        return true;
+    }
+    // Old saves may share no statement, but the script still names their
+    // variables. Some are built at run time, so half is enough.
+    let mut shares: Vec<usize> =
+        saves.iter().filter(|d| d.variables.1 >= MIN_VARIABLES).map(|d| d.variables.0 * 100 / d.variables.1).collect();
+    shares.sort_unstable();
+    shares.get(shares.len() / 2).is_some_and(|&median| median >= 50)
+}
+
 /// What the game folder and the diagnosed saves say is stopping loads.
-pub fn assess(game_dir: &Path, script: &Script, saves: &[Diagnosis]) -> Rescue {
+pub fn assess(game_dir: &Path, save_dir: &Path, script: &Script, saves: &[Diagnosis]) -> Rescue {
+    if !belongs(game_dir, save_dir, script, saves) {
+        return Rescue { matches: false, last_error: None, issues: Vec::new(), applied: applied(game_dir) };
+    }
     let last_error = last_error(game_dir);
     let mut issues = Vec::new();
 
@@ -150,10 +186,10 @@ pub fn assess(game_dir: &Path, script: &Script, saves: &[Diagnosis]) -> Rescue {
     let lost = stuck.len() - too_new.len();
     let said_so = last_error.as_ref().is_some_and(|e| is_rollback(&e.message));
     if lost > 0 || (said_so && stuck.is_empty()) {
-        issues.push(Issue::ResumeLost { saves: lost, handler: script.load_handler });
+        issues.push(Issue::ResumeLost { saves: lost, handler: script.load_handler, added: script.added_handler.clone() });
     }
 
-    Rescue { last_error, issues, applied: applied(game_dir) }
+    Rescue { matches: true, last_error, issues, applied: applied(game_dir) }
 }
 
 /// Puts one fix in place.
@@ -173,7 +209,7 @@ pub fn apply(game_dir: &Path, fix: Fix, rescue: &Rescue) -> Result<()> {
             write_ours(&game.join(NAMES_FILE), &names_script(names))
         }
         Fix::Recovery => {
-            if !rescue.issues.iter().any(|i| matches!(i, Issue::ResumeLost { handler: false, .. })) {
+            if !rescue.issues.iter().any(|i| matches!(i, Issue::ResumeLost { handler: false, added: None, .. })) {
                 return Err(nothing());
             }
             write_ours(&game.join(RECOVERY_FILE), RECOVERY_SCRIPT)
@@ -325,7 +361,9 @@ fn last_error(game_dir: &Path) -> Option<LastError> {
     let report = String::from_utf8_lossy(&bytes).into_owned();
     let message = exception_line(&report)?.to_string();
     let recognised = missing_name(&message).is_some() || is_rollback(&message);
-    Some(LastError { message, report, recognised })
+    // Loads from the game's menus and from its own script both pass here.
+    let during_load = recognised || report.contains("renpy.load(") || report.contains("in load_game");
+    Some(LastError { message, report, recognised, during_load })
 }
 
 /// The first unindented `SomethingError: ...` or `Exception: ...` line.
@@ -377,7 +415,13 @@ mod tests {
             undefined: Vec::new(),
             stuck,
             stuck_by_override: false,
+            shares_statement: false,
+            variables: (0, 0),
         }
+    }
+
+    fn inside(root: &Path) -> PathBuf {
+        root.join("game").join("saves")
     }
 
     #[test]
@@ -391,7 +435,7 @@ mod tests {
             ("store".into(), "None".into()),
             ("store.a b".into(), "Z".into()),
         ];
-        let r = assess(&root, &Script::default(), &[d]);
+        let r = assess(&root, &inside(&root), &Script::default(), &[d]);
         let Some(Issue::MissingNames { names, unsupported }) = r.issues.first() else { panic!("{:?}", r.issues) };
         assert_eq!(names, &["OldShop", "mymod.Helper"]);
         assert_eq!(unsupported.len(), 3);
@@ -405,17 +449,38 @@ mod tests {
     }
 
     #[test]
+    fn another_games_saves_get_no_fixes() {
+        let root = temp_game("other-game");
+        let elsewhere = root.join("elsewhere").join("OtherGame-123");
+        let script = Script { save_directory: Some("ThisGame-1".into()), ..Script::default() };
+        let mut other = save("1.0", true);
+        other.undefined = vec![("store".into(), "TheirShop".into())];
+        other.variables = (1, 40);
+        let r = assess(&root, &elsewhere, &script, std::slice::from_ref(&other));
+        assert!(!r.matches && r.issues.is_empty());
+        assert!(apply(&root, Fix::OldNames, &r).is_err());
+
+        // Any one sign is enough.
+        let same = |dir: &Path, d: &Diagnosis| belongs(&root, dir, &script, std::slice::from_ref(d));
+        assert!(same(&root.join("elsewhere").join("thisgame-1"), &other));
+        assert!(same(&elsewhere, &Diagnosis { shares_statement: true, ..save("1.0", false) }));
+        assert!(same(&elsewhere, &Diagnosis { variables: (30, 40), ..save("1.0", false) }));
+        assert!(!same(&elsewhere, &Diagnosis { variables: (2, 2), ..save("1.0", false) }));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn recovery_is_offered_only_when_the_game_has_no_handler() {
         let root = temp_game("recovery");
         let stuck = [save("0.4", true)];
-        let r = assess(&root, &Script::default(), &stuck);
-        assert_eq!(r.issues, [Issue::ResumeLost { saves: 1, handler: false }]);
+        let r = assess(&root, &inside(&root), &Script::default(), &stuck);
+        assert_eq!(r.issues, [Issue::ResumeLost { saves: 1, handler: false, added: None }]);
         apply(&root, Fix::Recovery, &r).unwrap();
-        assert_eq!(assess(&root, &Script::default(), &stuck).applied, [Fix::Recovery]);
+        assert_eq!(assess(&root, &inside(&root), &Script::default(), &stuck).applied, [Fix::Recovery]);
         undo(&root, Fix::Recovery).unwrap();
 
         let script = Script { load_handler: true, ..Script::default() };
-        let r = assess(&root, &script, &stuck);
+        let r = assess(&root, &inside(&root), &script, &stuck);
         assert!(apply(&root, Fix::Recovery, &r).is_err());
         fs::remove_dir_all(root).unwrap();
     }
@@ -424,7 +489,7 @@ mod tests {
     fn newer_saves_are_reported_instead_of_fixed() {
         let root = temp_game("newer");
         let script = Script { version: Some("1.06b".into()), ..Script::default() };
-        let r = assess(&root, &script, &[save("1.07", true)]);
+        let r = assess(&root, &inside(&root), &script, &[save("1.07", true)]);
         assert_eq!(r.issues, [Issue::NewerSaves { saves: 1, save_version: "1.07".into() }]);
         assert!(version_key("0.10") > version_key("0.9") && version_key("1.06b") > version_key("1.06"));
         fs::remove_dir_all(root).unwrap();
@@ -437,10 +502,10 @@ mod tests {
         let mut d = save("1.0", true);
         d.stuck_by_override = true;
         let script = Script { overrides: vec!["mods/a.rpyc".into()], ..Script::default() };
-        let r = assess(&root, &script, &[d]);
+        let r = assess(&root, &inside(&root), &script, &[d]);
         apply(&root, Fix::LooseScripts, &r).unwrap();
         assert!(!root.join("game/mods/a.rpyc").exists());
-        assert_eq!(assess(&root, &Script::default(), &[]).applied, [Fix::LooseScripts]);
+        assert_eq!(assess(&root, &inside(&root), &Script::default(), &[]).applied, [Fix::LooseScripts]);
         undo(&root, Fix::LooseScripts).unwrap();
         assert_eq!(fs::read(root.join("game/mods/a.rpyc")).unwrap(), b"mod");
         assert!(!root.join(REMOVED_DIR).exists());
@@ -452,7 +517,7 @@ mod tests {
         let root = temp_game("foreign");
         let path = root.join("game").join(RECOVERY_FILE);
         fs::write(&path, "# mine").unwrap();
-        let r = assess(&root, &Script::default(), &[save("1.0", true)]);
+        let r = assess(&root, &inside(&root), &Script::default(), &[save("1.0", true)]);
         assert!(apply(&root, Fix::Recovery, &r).is_err());
         assert!(undo(&root, Fix::Recovery).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "# mine");
@@ -474,12 +539,12 @@ mod tests {
             "I'm sorry, but an uncaught exception occurred.\n\nWhile running game code:\n  File \"x.py\", line 1\nAttributeError: Can't get attribute 'SanchoShop' on <module 'store'>\n",
         )
         .unwrap();
-        let r = assess(&root, &Script::default(), &[]);
+        let r = assess(&root, &inside(&root), &Script::default(), &[]);
         assert!(r.last_error.unwrap().recognised);
         assert!(matches!(r.issues.first(), Some(Issue::MissingNames { names, .. }) if names == &["SanchoShop"]));
 
         fs::write(root.join("traceback.txt"), "KeyError: 'gold'\n").unwrap();
-        let r = assess(&root, &Script::default(), &[]);
+        let r = assess(&root, &inside(&root), &Script::default(), &[]);
         assert!(!r.last_error.unwrap().recognised && r.issues.is_empty());
         assert_eq!(missing_name("AttributeError: Can't get attribute 'A' on StoreModule"), Some("A".into()));
         fs::remove_dir_all(root).unwrap();

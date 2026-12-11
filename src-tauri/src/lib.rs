@@ -4,7 +4,7 @@
 use base64::Engine;
 use emend_classify::{classify, rule_name, Guess, Lens, Options, Reason, Rule};
 use emend_formats::renpy_fix::{diagnose, position, Diagnosis, Finding, Script};
-use emend_formats::renpy_rescue::{self, assess, Fix, Rescue};
+use emend_formats::renpy_rescue::{self, assess, belongs, Fix, Rescue};
 use emend_formats::renpy_trace::{num_text, status, Atom, Flow, Group, Val};
 use emend_formats::{open, verify_roundtrip, DocInfo, SaveDoc};
 use emend_library::{Game, SaveEntry};
@@ -636,6 +636,8 @@ struct FixSave {
 #[derive(Serialize)]
 struct FixScan {
     game_dir: Option<PathBuf>,
+    /// The install folder was picked by hand, so it can be reset.
+    chosen: bool,
     game_version: Option<String>,
     files: usize,
     compiled: usize,
@@ -675,7 +677,11 @@ async fn rescue_set(state: State<'_, AppState>, save_dir: PathBuf, fix: Fix, on:
     if on {
         let script = script_for(&state, &game_dir, true).await?;
         let (_, diagnoses) = check_saves(&save_dir, &script);
-        renpy_rescue::apply(&game_dir, fix, &assess(&game_dir, &script, &diagnoses)).map_err(err)?;
+        let rescue = assess(&game_dir, &save_dir, &script, &diagnoses);
+        if !rescue.matches {
+            return Err("these saves do not look like they come from the game in that folder".into());
+        }
+        renpy_rescue::apply(&game_dir, fix, &rescue).map_err(err)?;
     } else {
         renpy_rescue::undo(&game_dir, fix).map_err(err)?;
     }
@@ -689,13 +695,28 @@ async fn rescue_set(state: State<'_, AppState>, save_dir: PathBuf, fix: Fix, on:
 #[tauri::command]
 async fn fix_scan(state: State<'_, AppState>, save_dir: PathBuf, rescan: bool) -> CmdResult<FixScan> {
     let Some(game_dir) = game_dir_for(&state, &save_dir) else {
-        return Ok(FixScan { game_dir: None, game_version: None, files: 0, compiled: 0, unreadable: 0, saves: Vec::new(), rescue: None });
+        return Ok(FixScan {
+            game_dir: None,
+            chosen: false,
+            game_version: None,
+            files: 0,
+            compiled: 0,
+            unreadable: 0,
+            saves: Vec::new(),
+            rescue: None,
+        });
     };
     let script = script_for(&state, &game_dir, rescan).await?;
-    let (saves, diagnoses) = check_saves(&save_dir, &script);
-    let rescue = Some(assess(&game_dir, &script, &diagnoses));
+    let (mut saves, diagnoses) = check_saves(&save_dir, &script);
+    let rescue = assess(&game_dir, &save_dir, &script, &diagnoses);
+    if !rescue.matches {
+        // Compared with another game's script, a finding means nothing.
+        saves.iter_mut().for_each(|s| s.findings.clear());
+    }
+    let chosen = state.config.lock().unwrap().game_dirs.contains_key(&save_dir);
     Ok(FixScan {
-        rescue,
+        chosen,
+        rescue: Some(rescue),
         game_dir: Some(game_dir),
         game_version: script.version.clone(),
         files: script.files,
@@ -872,17 +893,81 @@ async fn trace(state: State<'_, AppState>, session: u32, goal: Option<usize>, re
     })
 }
 
-/// Remembers where the game whose saves are in `save_dir` is installed.
-#[tauri::command]
-fn set_game_dir(state: State<'_, AppState>, save_dir: PathBuf, dir: PathBuf) -> CmdResult<()> {
+/// The install folder for a picked folder, which may be its `game` folder.
+fn install_root(dir: PathBuf) -> CmdResult<PathBuf> {
     let root = if dir.file_name().is_some_and(|n| n == "game") { dir.parent().map(Path::to_path_buf) } else { Some(dir) };
-    let root = root.filter(|r| r.join("game").is_dir()).ok_or(
-        "That folder has no game folder inside. Pick the folder that holds the game's .exe.",
-    )?;
+    root.filter(|r| r.join("game").is_dir())
+        .ok_or_else(|| "That folder has no game folder inside. Pick the folder that holds the game's .exe.".into())
+}
+
+/// Remembers where the game whose saves are in `save_dir` is installed, if
+/// the saves look like they come from it.
+#[tauri::command]
+async fn set_game_dir(state: State<'_, AppState>, save_dir: PathBuf, dir: PathBuf) -> CmdResult<()> {
+    let root = install_root(dir)?;
+    let script = script_for(&state, &root, true).await?;
+    if script.is_empty() {
+        return Err("Emend could not read a game script in that folder".into());
+    }
+    let (_, diagnoses) = check_saves(&save_dir, &script);
+    if !belongs(&root, &save_dir, &script, &diagnoses) {
+        return Err("These saves do not look like they come from that game, so the folder was not set. \
+                    To look at that game instead, use \"Open a game folder\"."
+            .into());
+    }
     let mut cfg = state.config.lock().unwrap();
     cfg.game_dirs.insert(save_dir, root);
     state.save_config(&cfg);
     Ok(())
+}
+
+/// Forgets the folder picked for these saves.
+#[tauri::command]
+fn reset_game_dir(state: State<'_, AppState>, save_dir: PathBuf) {
+    let mut cfg = state.config.lock().unwrap();
+    cfg.game_dirs.remove(&save_dir);
+    state.save_config(&cfg);
+}
+
+/// Adds the game installed in `dir` and returns its save folder as the
+/// library lists it.
+#[tauri::command]
+async fn open_game(state: State<'_, AppState>, dir: PathBuf) -> CmdResult<PathBuf> {
+    let root = install_root(dir)?;
+    let has_saves = |d: &Path| emend_library::saves_in(d).iter().any(|s| s.file_name.ends_with(".save"));
+    let own = root.join("game").join("saves");
+    // Without saves of its own, the game may keep them in Ren'Py's shared folder.
+    let shared = if has_saves(&own) {
+        None
+    } else {
+        let script = script_for(&state, &root, true).await?;
+        // The name comes from the game's script: one folder, nothing like "..".
+        let name = script.save_directory.as_deref().filter(|n| {
+            matches!(Path::new(n).components().collect::<Vec<_>>().as_slice(), [std::path::Component::Normal(_)])
+        });
+        let found = name.and_then(|n| Some(emend_library::renpy_appdata()?.join(n))).filter(|d| has_saves(d));
+        Some(found.ok_or("No saves were found for that game. Save once in the game, or add the folder that holds its saves in Library.")?)
+    };
+    let mut cfg = state.config.lock().unwrap();
+    let save_dir = match shared {
+        Some(d) => {
+            cfg.game_dirs.insert(d.clone(), root);
+            d
+        }
+        None => {
+            cfg.game_dirs.remove(&own);
+            if !cfg.folders.contains(&root) {
+                cfg.folders.push(root);
+            }
+            own
+        }
+    };
+    state.save_config(&cfg);
+    emend_library::scan(&cfg.folders)
+        .into_iter()
+        .find(|g| g.save_dir == save_dir)
+        .map(|g| g.save_dir)
+        .ok_or_else(|| "that game's saves could not be listed".into())
 }
 
 /// A slot name next to `file` that no save uses yet, on the first page with
@@ -998,6 +1083,8 @@ pub fn run() {
             import_profile,
             fix_scan,
             set_game_dir,
+            reset_game_dir,
+            open_game,
             fix_write,
             rescue_set,
             trace,

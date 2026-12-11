@@ -28,7 +28,10 @@ fn main() {
         script.load_handler
     );
     println!("stuck: {}", diagnoses.iter().filter(|d| d.stuck).count());
-    let rescue = assess(&game, &script, &diagnoses);
+    let rescue = assess(&game, &saves, &script, &diagnoses);
+    if !rescue.matches {
+        println!("these saves do not look like they come from this game");
+    }
     if let Some(e) = &rescue.last_error {
         println!("last error ({}): {}", if e.recognised { "known" } else { "unknown" }, e.message);
     }

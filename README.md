@@ -81,7 +81,7 @@ events are reported but not followed.
 
 ### When a Ren'Py game will not load a save
 
-Save Fix also reads the game's `traceback.txt` and looks for causes that no change to a save can solve. Fixes go into the game folder, never into a save, and each one can be undone.
+Save Fix also reads the game's `traceback.txt` and looks for causes that no change to a save can solve. Fixes go into the game folder, never into a save, and each one can be undone. Nothing is offered unless the saves look like they come from the game in that folder.
 
 | Cause | What Emend does | Status |
 | --- | --- | --- |
