@@ -6,7 +6,8 @@ export type Layer = "Profile" | "GameNames" | "NameTokens" | "ValueShape" | "Gro
 
 export interface SaveEntry { path: string; file_name: string; slot: string; modified: number; size: number }
 export interface Game { name: string; engine: string; save_dir: string; game_dir: string | null; saves: SaveEntry[]; last_played: number }
-export interface LibraryOut { games: Game[]; folders: string[]; backup_count: number; backup_bytes: number; backup_keep: number; start_mode: ViewMode; last_save: string | null }
+export interface Label { name: string; note: string; modified: number }
+export interface LibraryOut { labels: Record<string, Label>; games: Game[]; folders: string[]; backup_count: number; backup_bytes: number; backup_keep: number; start_mode: ViewMode; last_save: string | null }
 export interface Health { status: "healthy" | "readonly" | "unsupported"; detail: string | null; engine: string | null; thumbnail: string | null }
 export interface Reason { layer: Layer; lens: Lens; text: string }
 export interface Origin { file: string; start: number; end: number }
@@ -21,7 +22,7 @@ export interface DowseRow {
 }
 export interface DowseOut { rows: DowseRow[]; total: number }
 export interface Rule { pattern: string; lens: Lens; on: boolean }
-export interface Profile { game: string; rules: Rule[]; skipped: string[] }
+export interface Profile { game: string; rules: Rule[]; skipped: string[]; names: Record<string, string> }
 export interface ProfileOut { profile: Profile; file: string }
 export type Finding =
   | { kind: "class_missing"; class: string; objects: number; candidates: { name: string; score: number }[]; suggested: string | null }
@@ -58,6 +59,21 @@ export interface TraceOut {
   gains: { var: string; now: number | null; need: number | null; best: number }[];
   random: number;
 }
+export interface WalkName { var: string; name: string; auto: string; uses: number }
+export interface Walkthrough { game_dir: string | null; installed: boolean; choices: number; names: WalkName[] }
+export interface GalleryLock { screen: string; cond: string; atoms: TraceAtom[] }
+export interface GalleryOut {
+  game_dir: string | null; installed: boolean; galleries: number; music_rooms: number; replays: number;
+  screens: string[]; locks: GalleryLock[]; persistent: string | null;
+}
+export interface RoomNeed {
+  name: string; state: "met" | "short" | "unknown"; have: string | null; path: string | null; to: string; variable: Variable | null;
+}
+export interface RoomsOut { readable: boolean; maps: string[]; entries: { map: string; event: string; needs: RoomNeed[] }[] }
+export interface Removal { id: string; taken: number; moved: string[]; placed: [string, number][] }
+export interface ModFiles { snapshot: number | null; removals: Removal[]; holding: string | null }
+export interface Changes { added: string[]; changed: string[]; missing: string[] }
+export interface Unity { backend: "Mono" | "IL2CPP"; loaders: { name: string; plugins: string[] }[]; proxies: string[] }
 export type ViewMode = "classic" | "smart";
 export interface About {
   version: string; data_dir: string; config_path: string; backups_dir: string;
@@ -86,6 +102,7 @@ export const api = {
   backups: () => invoke<Backup[]>("backups"),
   restoreBackup: (path: string) => invoke<string | null>("restore_backup", { path }),
   setBackupKeep: (keep: number) => invoke<LibraryOut>("set_backup_keep", { keep }),
+  setLabel: (path: string, name: string, note: string) => invoke<LibraryOut>("set_label", { path, name, note }),
   setStartMode: (mode: ViewMode) => invoke<LibraryOut>("set_start_mode", { mode }),
   dowse: (before: string, after: string) => invoke<DowseOut>("dowse", { before, after }),
   profile: (game: string) => invoke<ProfileOut>("profile", { game }),
@@ -100,6 +117,21 @@ export const api = {
   rescueSet: (saveDir: string, fix: LoadFix, on: boolean) => invoke<void>("rescue_set", { saveDir, fix, on }),
   fixWrite: (path: string, renames: [string, string][]) => invoke<{ path: string; slot: string }>("fix_write", { path, renames }),
   trace: (session: number, goal: number | null, rescan: boolean) => invoke<TraceOut>("trace", { session, goal, rescan }),
+  walkthrough: (saveDir: string, game: string, rescan: boolean) => invoke<Walkthrough>("walkthrough", { saveDir, game, rescan }),
+  walkthroughSet: (saveDir: string, game: string, on: boolean) => invoke<void>("walkthrough_set", { saveDir, game, on }),
+  walkthroughName: (saveDir: string, game: string, name: string, shown: string | null) =>
+    invoke<void>("walkthrough_name", { saveDir, game, var: name, name: shown }),
+  gallery: (saveDir: string, session: number | null, rescan: boolean) => invoke<GalleryOut>("gallery", { saveDir, session, rescan }),
+  gallerySet: (saveDir: string, on: boolean) => invoke<void>("gallery_set", { saveDir, on }),
+  recollection: (saveDir: string, session: number | null) => invoke<RoomsOut>("recollection", { saveDir, session }),
+  gameFolder: (saveDir: string) => invoke<string | null>("game_folder", { saveDir }),
+  unity: (root: string) => invoke<Unity | null>("unity", { root }),
+  modFiles: (root: string) => invoke<ModFiles>("mod_files", { root }),
+  modSnapshot: (root: string) => invoke<ModFiles>("mod_snapshot", { root }),
+  modCompare: (root: string, clean: string | null) => invoke<Changes>("mod_compare", { root, clean }),
+  modTakeOut: (root: string, out: string[], clean: string | null, restore: string[]) =>
+    invoke<ModFiles>("mod_take_out", { root, out, clean, restore }),
+  modPutBack: (root: string, id: string) => invoke<ModFiles>("mod_put_back", { root, id }),
   about: () => invoke<About>("about"),
   reveal: (path: string) => invoke<void>("reveal", { path }),
   launchPath: () => invoke<string | null>("launch_path"),

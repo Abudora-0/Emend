@@ -1,6 +1,6 @@
 <script lang="ts">
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
-  import { api, errorText, type Backup, type Game, type Health } from "../lib/api";
+  import { api, errorText, type Backup, type Game, type Health, type SaveEntry } from "../lib/api";
   import { ago, bytes, initial, when } from "../lib/format";
   import { app } from "../lib/store.svelte";
 
@@ -11,6 +11,12 @@
   let restoreOpen = $state(false);
   let restorePoints = $state<Backup[]>([]);
 
+  let naming = $state<SaveEntry | null>(null);
+  let name = $state("");
+  let note = $state("");
+  let nameInput = $state<HTMLInputElement>();
+
+  const labels = $derived(app.library?.labels ?? {});
   const games = $derived(app.library?.games ?? []);
   const game = $derived<Game | undefined>(games.find((g) => g.save_dir === chosen) ?? games[0]);
 
@@ -76,6 +82,28 @@
     }
   }
 
+  function startNaming(s: SaveEntry) {
+    naming = s;
+    name = labels[s.path]?.name ?? "";
+    note = labels[s.path]?.note ?? "";
+  }
+
+  $effect(() => nameInput?.focus());
+
+  function onKey(e: KeyboardEvent) {
+    if (e.key === "Escape") naming = null;
+  }
+
+  async function saveLabel(newName: string, newNote: string) {
+    if (!naming) return;
+    try {
+      app.library = await api.setLabel(naming.path, newName, newNote);
+      naming = null;
+    } catch (e) {
+      app.notify("error", errorText(e));
+    }
+  }
+
   function pill(h: Health | "loading" | undefined) {
     if (!h || h === "loading") return { text: "Checking", cls: "wait" };
     if (h.status === "healthy") return { text: "Healthy", cls: "ok" };
@@ -83,6 +111,8 @@
     return { text: "Unsupported", cls: "bad" };
   }
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 <div class="sub">
   <div class="title">
@@ -149,15 +179,22 @@
           {#each game?.saves ?? [] as s (s.path)}
             {@const h = health[s.path]}
             {@const p = pill(h)}
+            {@const label = labels[s.path]}
             <div class="row" role="row">
               <span class="thumb">
                 {#if h && h !== "loading" && h.thumbnail}<img src={h.thumbnail} alt="" />{/if}
               </span>
-              <span class="slot" title={s.file_name}>{s.slot}</span>
+              <span class="slot">
+                <span title={s.file_name}>{s.slot}</span>
+                {#if label}
+                  <span class="label" title={label.note}>{label.name || label.note}</span>
+                {/if}
+              </span>
               <span class="soft">{when(s.modified)}</span>
               <span class="mono muted small">{bytes(s.size)}</span>
               <span><span class="pill {p.cls}" title={h && h !== "loading" ? (h.detail ?? "") : ""}>{p.text}</span></span>
               <span class="right">
+                <button class="btn small" onclick={() => startNaming(s)}>{label ? "Rename" : "Name"}</button>
                 <button
                   class="btn small"
                   class:primary={p.cls === "ok"}
@@ -180,6 +217,41 @@
     </section>
   </div>
 </div>
+
+{#if naming}
+  {@const old = labels[naming.path]}
+  <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && (naming = null)}>
+    <div class="dialog narrow" role="dialog" aria-modal="true" aria-labelledby="name-h">
+      <div class="dialog-h">
+        <span id="name-h" class="h">Name {naming.slot}</span>
+        <span class="tag">Untested</span>
+      </div>
+      <p class="muted small">Emend keeps this on your computer. The save file is not changed.</p>
+      {#if old && old.modified !== naming.modified}
+        <p class="small warn">This slot has been saved again since you named it.</p>
+      {/if}
+      <form
+        onsubmit={(e) => {
+          e.preventDefault();
+          saveLabel(name, note);
+        }}
+      >
+        <label class="field-l">Name
+          <input class="field" bind:this={nameInput} bind:value={name} maxlength="60" placeholder="Before the exam" />
+        </label>
+        <label class="field-l">Note
+          <textarea class="field" bind:value={note} maxlength="500" rows="4"></textarea>
+        </label>
+        <div class="buttons">
+          {#if old}<button type="button" class="btn small" onclick={() => saveLabel("", "")}>Remove name</button>{/if}
+          <span class="grow"></span>
+          <button type="button" class="btn small" onclick={() => (naming = null)}>Cancel</button>
+          <button type="submit" class="btn small primary">Keep</button>
+        </div>
+      </form>
+    </div>
+  </div>
+{/if}
 
 {#if restoreOpen}
   <div class="scrim" role="presentation" onclick={(e) => e.target === e.currentTarget && (restoreOpen = false)}>
@@ -249,13 +321,23 @@
   .path { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .table { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
   .rows { flex: 1; min-height: 0; overflow-y: auto; }
-  .row { display: grid; grid-template-columns: 84px 1fr 170px 90px 190px 90px; align-items: center; height: 56px; padding: 0 18px; border-bottom: 1px solid var(--line-soft); }
+  .row { display: grid; grid-template-columns: 78px minmax(0, 1fr) 124px 68px 96px 148px; align-items: center; height: 56px; padding: 0 18px; border-bottom: 1px solid var(--line-soft); }
   .row.head { height: 32px; flex: none; background: var(--panel); border-bottom-color: var(--line); font-size: 11px; font-weight: 600; letter-spacing: 0.07em; color: var(--muted); }
   .thumb { width: 64px; height: 36px; border-radius: 6px; background: linear-gradient(135deg, #343c5e, #232943); border: 1px solid var(--line-strong); overflow: hidden; }
   .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .slot { font-weight: 600; font-size: 14px; }
+  .slot { min-width: 0; padding-right: 12px; display: flex; flex-direction: column; gap: 1px; font-weight: 600; font-size: 14px; }
+  .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; font-size: 12px; color: var(--butter); }
   .soft { font-size: 13px; color: var(--text-soft); }
-  .right { text-align: right; }
+  .right { display: flex; justify-content: flex-end; gap: 8px; }
+  .narrow { width: 440px; }
+  .narrow p { margin: 0; }
+  .narrow form { display: flex; flex-direction: column; gap: 14px; }
+  .tag { padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--well); color: var(--money); }
+  .warn { color: var(--butter); }
+  .field-l { display: flex; flex-direction: column; gap: 6px; font-size: 12.5px; color: var(--text-soft); }
+  .field-l .field { font-family: var(--sans); font-size: 13px; }
+  textarea.field { height: auto; padding: 8px 10px; resize: vertical; }
+  .buttons { display: flex; gap: 8px; }
   .pill.ok { color: var(--progress); background: #243e48; }
   .pill.warn { color: var(--butter); background: var(--butter-wash); }
   .pill.bad { color: var(--unsure); background: #44303f; }

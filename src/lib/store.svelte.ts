@@ -1,6 +1,6 @@
 import { api, errorText, type LibraryOut, type OpenOut, type Variable, type ViewMode } from "./api";
 
-export type Screen = "library" | "editor" | "review" | "dowse" | "fix" | "trace" | "profile" | "settings";
+export type Screen = "library" | "editor" | "review" | "dowse" | "fix" | "trace" | "mods" | "profile" | "settings";
 
 export interface Staged {
   path: string;
@@ -66,6 +66,25 @@ class AppState {
       else existing.to = to;
     } else if (to !== v.text) {
       this.staged.push({ path: v.path, from: v.text, to, variable: v, included: true });
+    }
+  }
+
+  /**
+   * Stages suggested values and shows them in the Editor for review. `variable`
+   * stands in for one the save does not hold yet.
+   */
+  stageAll(values: { path: string | null; to: string | null; variable?: Variable | null }[]) {
+    let n = 0;
+    for (const { path, to, variable } of values) {
+      const v = variable ?? this.doc?.variables.find((x) => x.path === path);
+      if (v && to !== null) {
+        this.stage(v, to);
+        n++;
+      }
+    }
+    if (n) {
+      this.screen = "editor";
+      this.notify("ok", `Staged ${n} ${n === 1 ? "change" : "changes"}. Nothing is written until you review it.`);
     }
   }
 

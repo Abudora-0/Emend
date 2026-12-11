@@ -79,6 +79,26 @@ condition. "Stage in Editor" stages the values it is short of, and you review an
 Only choices and numbers are shown, never story text. Menus built in custom code and random
 events are reported but not followed.
 
+### Walkthrough (experimental, Ren'Py)
+
+The Mods tab can add one script, `game/zz_emend_walkthrough.rpy`, that writes a short note beside each choice in the game, such as `Mika affection +1`. The game reads its own script while you play, so an update needs no new copy. The note covers what a choice does before the story branches again, and a choice that only runs custom code gets none. Captions, choice screens and what a choice does are left as they are, and the notes can be switched off from the menu. Variable names are turned into readable ones from the game's characters and your profile rules, and you can correct any of them once. Removing the script puts the game back, and saves made with it still load.
+
+### Gallery unlock (experimental)
+
+For **Ren'Py**, the Mods tab adds `game/zz_emend_gallery.rpy`. The engine's galleries, music rooms and replay buttons open, and screens that look like galleries treat every scene, picture and track as seen. The story still gets the true answer and nothing is written to your saves or persistent data. Galleries that check the game's own variables are listed with their conditions, so you can stage the values in the Editor.
+
+For **RPG Maker MV and MZ**, Emend reads the maps in the game's `data` folder that look like a recollection room and lists the switches and variables their scenes wait for. Stage what is missing in a save, review it and write it like any other edit, with a restore point.
+
+### Save names (experimental)
+
+In the Library, **Name** puts a name and a note on any save, for every engine. Emend keeps them on your computer and does not change the save. If the game later saves over that slot, the name dialog says so.
+
+### Removing a mod (experimental)
+
+In the Mods tab, **Files** takes a snapshot of a game folder before a mod goes in, then shows what was added or changed. Without a snapshot, compare with a clean copy of the same version. Added files move to a folder beside the game and can be put back. Changed or missing files can only be restored from a clean copy. Saves, caches and logs are left alone. To see values a removed mod left in a save, open it in Save Fix.
+
+For Unity games the same screen names the mod loader (BepInEx, MelonLoader, IPA or Unity Mod Manager) and its plugins. Emend does not add or configure Unity mods or change game assets or code.
+
 ### When a Ren'Py game will not load a save
 
 Save Fix also reads the game's `traceback.txt` and looks for causes that no change to a save can solve. Fixes go into the game folder, never into a save, and each one can be undone. Nothing is offered unless the saves look like they come from the game in that folder.

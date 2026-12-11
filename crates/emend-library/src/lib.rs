@@ -1,6 +1,8 @@
 //! Finds games and their saves on this computer: Ren'Py's shared save folder
 //! plus any folders the user adds.
 
+pub mod unity;
+
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -270,7 +270,16 @@ fn effects(code: &str) -> Vec<Effect> {
     code.split(';').filter_map(effect).collect()
 }
 
-fn atom(s: &str) -> Atom {
+/// [`ident`], also taking the `persistent` fields galleries are locked behind.
+fn lock_ident(s: &str) -> Option<&str> {
+    let s = s.trim();
+    match s.strip_prefix("persistent.") {
+        Some(field) => ident(field).map(|_| s),
+        None => ident(s),
+    }
+}
+
+fn atom(s: &str, ident: fn(&str) -> Option<&str>) -> Atom {
     let mut s = s.trim();
     while s.starts_with('(') && s.ends_with(')') {
         s = s[1..s.len() - 1].trim();
@@ -306,11 +315,20 @@ fn atom(s: &str) -> Atom {
 /// A condition split into the parts joined by `and`. A condition with `or`
 /// stays whole and unreadable.
 pub fn parse_cond(cond: &str) -> Vec<Atom> {
+    split(cond, ident)
+}
+
+/// [`parse_cond`] for a gallery lock.
+pub fn parse_lock(cond: &str) -> Vec<Atom> {
+    split(cond, lock_ident)
+}
+
+fn split(cond: &str, ident: fn(&str) -> Option<&str>) -> Vec<Atom> {
     let c = cond.trim();
     if c.contains(" or ") {
         return vec![Atom::Unknown { text: c.to_string() }];
     }
-    c.split(" and ").map(atom).collect()
+    c.split(" and ").map(|part| atom(part, ident)).collect()
 }
 
 fn quoted_text(s: &str) -> Option<(String, &str)> {
@@ -595,7 +613,7 @@ fn ast_stmt(p: &Pickle, id: Id, ps: &mut Parser, out: &mut Vec<Stmt>) {
 enum Kind {
     Label,
     Menu,
-    Choice { text: String, cond: Option<String> },
+    Choice { text: String, cond: Option<String>, after: Option<usize> },
     If,
     Jump(String),
     Call(String),
@@ -701,6 +719,30 @@ impl Flow {
         &self.goals
     }
 
+    /// What each choice in the game does before the story branches again, one
+    /// list per choice. Mirrors what the walkthrough mod reads while playing.
+    pub fn choice_effects(&self) -> Vec<Vec<Effect>> {
+        let mut out = Vec::new();
+        for choice in &self.nodes {
+            let Kind::Choice { after, .. } = &choice.kind else { continue };
+            let mut found = Vec::new();
+            let mut at = choice.succ.first().copied();
+            for _ in 0..60 {
+                let Some(i) = at.filter(|i| Some(*i) != *after) else { break };
+                match &self.nodes[i].kind {
+                    Kind::Effect(e) => found.extend(e.iter().cloned()),
+                    Kind::Random | Kind::Label | Kind::Jump(_) => {}
+                    _ => break,
+                }
+                at = self.nodes[i].succ.first().copied();
+            }
+            if !found.is_empty() {
+                out.push(found);
+            }
+        }
+        out
+    }
+
     fn add(&mut self, kind: Kind, succ: Vec<usize>, label: &str) -> usize {
         self.nodes.push(Node { kind, succ, label: label.to_string() });
         self.nodes.len() - 1
@@ -739,7 +781,8 @@ impl Flow {
                     let mut ids = Vec::new();
                     for c in choices {
                         let entry = self.build(&c.body, next, goals).or(next);
-                        ids.push(self.add(Kind::Choice { text: c.text.clone(), cond: c.cond.clone() }, entry.into_iter().collect(), label));
+                        let kind = Kind::Choice { text: c.text.clone(), cond: c.cond.clone(), after: next };
+                        ids.push(self.add(kind, entry.into_iter().collect(), label));
                     }
                     self.add(Kind::Menu, ids, label)
                 }
@@ -826,7 +869,7 @@ impl Flow {
                 Kind::Menu => {
                     let mut choices = Vec::new();
                     for &c in &node.succ {
-                        let Kind::Choice { text, cond } = &self.nodes[c].kind else { continue };
+                        let Kind::Choice { text, cond, .. } = &self.nodes[c].kind else { continue };
                         let mut effs = Vec::new();
                         let mut at = self.nodes[c].succ.first().copied();
                         while let Some(i) = at.filter(|_| effs.len() < 24) {
@@ -1019,6 +1062,8 @@ label bad_end:
         assert_eq!(parse_cond("path == \"mira\"")[0], Atom::Text { var: "path".into(), eq: true, value: "mira".into() });
         assert!(matches!(parse_cond("a or b")[0], Atom::Unknown { .. }));
         assert_eq!(parse_cond("mika.points > 2")[0].var(), Some("mika.points"));
+        assert_eq!(parse_cond("persistent.won")[0].var(), None);
+        assert_eq!(parse_lock("not persistent.won")[0], Atom::Flag { var: "persistent.won".into(), want: false });
     }
 
     #[test]
@@ -1066,6 +1111,14 @@ label bad_end:
         let r = f.route(0, Some("cafe_scene"));
         assert_eq!(r.groups.len(), 1);
         assert_eq!(r.groups[0].label, "cafe_scene");
+    }
+
+    #[test]
+    fn choice_effects_stop_where_the_story_branches() {
+        let game = "label start:\n    menu:\n        \"a\":\n            $ x += 1\n            jump on\n        \"b\":\n            if x:\n                $ y = 1\n    $ z = 1\nlabel on:\n    $ w = 2\n    return\n";
+        let found: Vec<Vec<String>> =
+            Flow::parse(&[game.to_string()], &[]).choice_effects().iter().map(|c| c.iter().map(|e| e.var.clone()).collect()).collect();
+        assert_eq!(found, [["x", "w"]]);
     }
 
     #[test]

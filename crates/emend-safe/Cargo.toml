@@ -8,5 +8,6 @@ license.workspace = true
 emend-tree.workspace = true
 emend-formats.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 thiserror.workspace = true
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }

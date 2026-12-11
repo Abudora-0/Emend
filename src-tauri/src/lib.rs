@@ -4,14 +4,19 @@
 use base64::Engine;
 use emend_classify::{classify, rule_name, Guess, Lens, Options, Reason, Rule};
 use emend_formats::renpy_fix::{diagnose, position, Diagnosis, Finding, Script};
+use emend_formats::renpy_gallery;
 use emend_formats::renpy_rescue::{self, assess, belongs, Fix, Rescue};
-use emend_formats::renpy_trace::{num_text, status, Atom, Flow, Group, Val};
+use emend_formats::renpy_trace::{num_text, parse_lock, status, Atom, Flow, Group, Val};
+use emend_formats::renpy_walk;
+use emend_formats::rpgmaker_gallery::{self, Table};
+use emend_library::unity::Unity;
+use emend_safe::folder::{self, Baseline, Changes, Removal};
 use emend_formats::{open, verify_roundtrip, DocInfo, SaveDoc};
 use emend_library::{Game, SaveEntry};
 use emend_safe::{fingerprint, Backup, WritePlan};
 use emend_tree::{Kind, Origin, SetValue, Value};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -26,6 +31,17 @@ fn err(e: impl std::fmt::Display) -> String {
 
 const DEFAULT_KEEP: usize = 10;
 
+/// What the user calls a save. Kept in Emend's config, never in the save.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct Label {
+    name: String,
+    note: String,
+    /// When the save had last changed as of labelling, to tell whether the game
+    /// has since saved over that slot.
+    modified: u64,
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct Config {
@@ -37,11 +53,24 @@ struct Config {
     start_mode: String,
     /// Where each game is installed, by save folder, for Save Fix.
     game_dirs: HashMap<PathBuf, PathBuf>,
+    labels: BTreeMap<PathBuf, Label>,
+}
+
+impl Config {
+    /// A blank name and note forget the label.
+    fn set_label(&mut self, path: PathBuf, name: &str, note: &str, modified: u64) {
+        let (name, note) = (name.trim().to_string(), note.trim().to_string());
+        if name.is_empty() && note.is_empty() {
+            self.labels.remove(&path);
+        } else {
+            self.labels.insert(path, Label { name, note, modified });
+        }
+    }
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { folders: Vec::new(), last_save: None, backup_keep: DEFAULT_KEEP, start_mode: "classic".into(), game_dirs: HashMap::new() }
+        Config { folders: Vec::new(), last_save: None, backup_keep: DEFAULT_KEEP, start_mode: "classic".into(), game_dirs: HashMap::new(), labels: BTreeMap::new() }
     }
 }
 
@@ -86,6 +115,12 @@ struct LibraryOut {
     backup_keep: usize,
     start_mode: String,
     last_save: Option<PathBuf>,
+    labels: BTreeMap<PathBuf, Label>,
+}
+
+fn mtime(path: &Path) -> u64 {
+    let changed = fs::metadata(path).and_then(|m| m.modified()).ok();
+    changed.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs())
 }
 
 fn library_out(state: &AppState) -> LibraryOut {
@@ -99,6 +134,7 @@ fn library_out(state: &AppState) -> LibraryOut {
         backup_keep: cfg.backup_keep,
         start_mode: cfg.start_mode.clone(),
         last_save: cfg.last_save.clone(),
+        labels: cfg.labels.clone(),
     }
 }
 
@@ -250,6 +286,8 @@ struct Profile {
     rules: Vec<Rule>,
     /// Paths the user chose to leave unsorted, so they are not asked again.
     skipped: Vec<String>,
+    /// Names the user gave variables for the walkthrough; "" hides one.
+    names: BTreeMap<String, String>,
 }
 
 impl Profile {
@@ -446,15 +484,19 @@ fn close_save(state: State<'_, AppState>, session: u32) {
 }
 
 /// Parses an edit the way the writer will, so the UI can reject it early.
+/// The kind a new value at `path` must have.
+fn edit_kind(doc: &dyn SaveDoc, path: &str) -> CmdResult<Kind> {
+    match doc.tree().find(path) {
+        Some(n) if n.is_editable() => Ok(n.kind),
+        found => doc.unset_kind(path).ok_or_else(|| if found.is_some() { "this value cannot be edited" } else { "no such variable" }.into()),
+    }
+}
+
 #[tauri::command]
 fn check_value(state: State<'_, AppState>, session: u32, path: String, text: String) -> CmdResult<String> {
     let sessions = state.sessions.lock().unwrap();
     let s = sessions.get(&session).ok_or("this save is no longer open")?;
-    let node = s.doc.tree().find(&path).ok_or("no such variable")?;
-    if !node.is_editable() {
-        return Err("this value cannot be edited".into());
-    }
-    let v = Value::parse_as(node.kind, &text).map_err(err)?;
+    let v = Value::parse_as(edit_kind(s.doc.as_ref(), &path)?, &text).map_err(err)?;
     Ok(v.text())
 }
 
@@ -491,14 +533,16 @@ async fn write_save(
         }
         let mut set = Vec::with_capacity(edits.len());
         for e in &edits {
-            let node = s.doc.tree().find(&e.path).ok_or_else(|| format!("no variable at {}", e.path))?;
-            let value = Value::parse_as(node.kind, &e.text).map_err(|x| format!("{}: {x}", e.path))?;
+            let kind = edit_kind(s.doc.as_ref(), &e.path).map_err(|x| format!("{}: {x}", e.path))?;
+            let value = Value::parse_as(kind, &e.text).map_err(|x| format!("{}: {x}", e.path))?;
             set.push(SetValue { path: e.path.clone(), value });
         }
         (s.path.clone(), s.fingerprint, s.game.name.clone(), set)
     };
     let target = target.unwrap_or_else(|| source.clone());
     let keep = state.config.lock().unwrap().backup_keep;
+    // Emend's own edit leaves a label as current as it was.
+    let labelled = state.config.lock().unwrap().labels.get(&target).is_some_and(|l| l.modified == mtime(&target));
     let report = emend_safe::write_save(&WritePlan {
         source: &source,
         target: &target,
@@ -509,6 +553,13 @@ async fn write_save(
         keep,
     })
     .map_err(err)?;
+    if labelled {
+        let mut cfg = state.config.lock().unwrap();
+        if let Some(l) = cfg.labels.get_mut(&target) {
+            l.modified = mtime(&target);
+        }
+        state.save_config(&cfg);
+    }
     state.sessions.lock().unwrap().remove(&session);
     let reopened = open_session(&state, &target)?;
     Ok(WriteOut { report, reopened })
@@ -527,6 +578,17 @@ async fn restore_backup(state: State<'_, AppState>, path: PathBuf) -> CmdResult<
         .ok_or("that restore point no longer exists")?;
     let keep = state.config.lock().unwrap().backup_keep;
     emend_safe::restore(&state.backups, &b, keep).map_err(err)
+}
+
+#[tauri::command]
+async fn set_label(state: State<'_, AppState>, path: PathBuf, name: String, note: String) -> CmdResult<LibraryOut> {
+    {
+        let mut cfg = state.config.lock().unwrap();
+        let modified = mtime(&path);
+        cfg.set_label(path, &name, &note, modified);
+        state.save_config(&cfg);
+    }
+    Ok(library_out(&state))
 }
 
 /// Sets how many restore points each save keeps and deletes the extra ones now.
@@ -621,6 +683,18 @@ async fn script_for(state: &AppState, game_dir: &Path, rescan: bool) -> CmdResul
     let s = Arc::new(tauri::async_runtime::spawn_blocking(move || Script::read(&dir)).await.map_err(err)?);
     state.scripts.lock().unwrap().insert(game_dir.to_path_buf(), s.clone());
     Ok(s)
+}
+
+/// The game's choices, worked out once and kept until `rescan`.
+async fn flow_for(state: &AppState, game_dir: &Path, script: &Arc<Script>, rescan: bool) -> CmdResult<Arc<Flow>> {
+    let cached = if rescan { None } else { state.flows.lock().unwrap().get(game_dir).cloned() };
+    if let Some(f) = cached {
+        return Ok(f);
+    }
+    let sc = script.clone();
+    let f = Arc::new(tauri::async_runtime::spawn_blocking(move || Flow::parse(&sc.sources, &sc.trees)).await.map_err(err)?);
+    state.flows.lock().unwrap().insert(game_dir.to_path_buf(), f.clone());
+    Ok(f)
 }
 
 #[derive(Serialize)]
@@ -784,6 +858,45 @@ fn humanize(label: &str) -> String {
     c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
 }
 
+/// A save's variables by the name a script uses, with their tree paths.
+type SaveValues = HashMap<String, (String, Val)>;
+
+fn save_values(doc: &dyn SaveDoc) -> SaveValues {
+    let mut values = HashMap::new();
+    for n in doc.tree().variables() {
+        let val = match &n.value {
+            Some(emend_tree::Value::Bool(b)) => Val::Bool(*b),
+            Some(emend_tree::Value::Int(i)) => Val::Num(*i as f64),
+            Some(emend_tree::Value::Float(f)) => Val::Num(*f),
+            Some(emend_tree::Value::Str(t)) => Val::Str(t.clone()),
+            _ => continue,
+        };
+        let name = n.path.strip_prefix("store/").unwrap_or(&n.path).replace('/', ".");
+        values.insert(name, (n.path.clone(), val));
+    }
+    values
+}
+
+/// A part of a condition, checked against the open save.
+fn atom_out(a: &Atom, values: &SaveValues) -> TraceAtom {
+    let have = a.var().and_then(|v| values.get(v));
+    let st = status(a, have.map(|(_, v)| v));
+    let state = match (st.met, a.var(), have) {
+        (None, ..) => "unknown",
+        (Some(true), ..) => "met",
+        (Some(false), Some(_), None) => "unset",
+        _ => "short",
+    };
+    TraceAtom {
+        text: a.text(),
+        var: a.var().map(str::to_string),
+        state,
+        have: have.map(|(_, v)| val_text(v)),
+        path: have.map(|(p, _)| p.clone()),
+        to: st.target.as_ref().map(val_text),
+    }
+}
+
 /// Follows the choices in the game's script toward one of its endings and
 /// says what the open save is short of. Nothing is written.
 #[tauri::command]
@@ -791,19 +904,7 @@ async fn trace(state: State<'_, AppState>, session: u32, goal: Option<usize>, re
     let (path, log, values) = {
         let sessions = state.sessions.lock().unwrap();
         let s = sessions.get(&session).ok_or("this save is no longer open")?;
-        let mut values: HashMap<String, (String, Val)> = HashMap::new();
-        for n in s.doc.tree().variables() {
-            let val = match &n.value {
-                Some(emend_tree::Value::Bool(b)) => Val::Bool(*b),
-                Some(emend_tree::Value::Int(i)) => Val::Num(*i as f64),
-                Some(emend_tree::Value::Float(f)) => Val::Num(*f),
-                Some(emend_tree::Value::Str(t)) => Val::Str(t.clone()),
-                None => continue,
-            };
-            let name = n.path.strip_prefix("store/").unwrap_or(&n.path).replace('/', ".");
-            values.insert(name, (n.path.clone(), val));
-        }
-        (s.path.clone(), s.doc.payload(), values)
+        (s.path.clone(), s.doc.payload(), save_values(s.doc.as_ref()))
     };
     let empty = |game_dir| TraceOut {
         game_dir,
@@ -819,35 +920,9 @@ async fn trace(state: State<'_, AppState>, session: u32, goal: Option<usize>, re
     };
     let Some(game_dir) = path.parent().and_then(|d| game_dir_for(&state, d)) else { return Ok(empty(None)) };
     let script = script_for(&state, &game_dir, rescan).await?;
-    let cached = if rescan { None } else { state.flows.lock().unwrap().get(&game_dir).cloned() };
-    let flow = match cached {
-        Some(f) => f,
-        None => {
-            let sc = script.clone();
-            let f = Arc::new(tauri::async_runtime::spawn_blocking(move || Flow::parse(&sc.sources, &sc.trees)).await.map_err(err)?);
-            state.flows.lock().unwrap().insert(game_dir.clone(), f.clone());
-            f
-        }
-    };
+    let flow = flow_for(&state, &game_dir, &script, rescan).await?;
 
-    let check = |a: &Atom| {
-        let have = a.var().and_then(|v| values.get(v));
-        let st = status(a, have.map(|(_, v)| v));
-        let state = match (st.met, a.var(), have) {
-            (None, ..) => "unknown",
-            (Some(true), ..) => "met",
-            (Some(false), Some(_), None) => "unset",
-            _ => "short",
-        };
-        TraceAtom {
-            text: a.text(),
-            var: a.var().map(str::to_string),
-            state,
-            have: have.map(|(_, v)| val_text(v)),
-            path: have.map(|(p, _)| p.clone()),
-            to: st.target.as_ref().map(val_text),
-        }
-    };
+    let check = |a: &Atom| atom_out(a, &values);
     let goals = flow.goals();
     // Unless one is asked for, the first ending the save has not reached.
     let pick = goal.filter(|g| *g < goals.len()).or_else(|| {
@@ -919,6 +994,399 @@ async fn set_game_dir(state: State<'_, AppState>, save_dir: PathBuf, dir: PathBu
     cfg.game_dirs.insert(save_dir, root);
     state.save_config(&cfg);
     Ok(())
+}
+
+#[derive(Serialize)]
+struct WalkName {
+    var: String,
+    /// What the hint says.
+    name: String,
+    /// What it would say without the user's correction.
+    auto: String,
+    /// Choices that change this variable.
+    uses: usize,
+}
+
+#[derive(Serialize)]
+struct Walkthrough {
+    game_dir: Option<PathBuf>,
+    installed: bool,
+    /// Choices that get a hint.
+    choices: usize,
+    names: Vec<WalkName>,
+}
+
+/// The variables the hints can mention, in the order a player would look them up.
+fn walk_names(flow: &Flow, script: &Script, profile: &Profile) -> (usize, Vec<WalkName>) {
+    let choices = flow.choice_effects();
+    let mut uses: BTreeMap<&str, usize> = BTreeMap::new();
+    for effects in &choices {
+        let vars: BTreeSet<&str> = effects.iter().map(|e| e.var.as_str()).collect();
+        for v in vars {
+            *uses.entry(v).or_default() += 1;
+        }
+    }
+    let mut names: Vec<WalkName> = uses
+        .into_iter()
+        .map(|(var, uses)| {
+            let auto = emend_classify::readable_name(var, &script.characters, &profile.rules);
+            let name = profile.names.get(var).cloned().unwrap_or_else(|| auto.clone());
+            WalkName { var: var.to_string(), name, auto, uses }
+        })
+        .collect();
+    names.sort_by(|a, b| b.uses.cmp(&a.uses).then_with(|| a.var.cmp(&b.var)));
+    (choices.len(), names)
+}
+
+/// Every name the mod is given: the ones worked out now, and corrections for
+/// variables this version of the game no longer changes.
+fn mod_names(names: &[WalkName], profile: &Profile) -> BTreeMap<String, String> {
+    let mut out = profile.names.clone();
+    out.extend(names.iter().map(|n| (n.var.clone(), n.name.clone())));
+    out
+}
+
+async fn read_walkthrough(state: &AppState, game_dir: &Path, game: &str, rescan: bool) -> CmdResult<(Walkthrough, Profile)> {
+    let script = script_for(state, game_dir, rescan).await?;
+    let flow = flow_for(state, game_dir, &script, rescan).await?;
+    let profile = state.load_profile(game);
+    let (choices, names) = walk_names(&flow, &script, &profile);
+    let installed = renpy_walk::installed(game_dir);
+    Ok((Walkthrough { game_dir: Some(game_dir.to_path_buf()), installed, choices, names }, profile))
+}
+
+#[tauri::command]
+async fn walkthrough(state: State<'_, AppState>, save_dir: PathBuf, game: String, rescan: bool) -> CmdResult<Walkthrough> {
+    let Some(game_dir) = game_dir_for(&state, &save_dir) else {
+        return Ok(Walkthrough { game_dir: None, installed: false, choices: 0, names: Vec::new() });
+    };
+    Ok(read_walkthrough(&state, &game_dir, &game, rescan).await?.0)
+}
+
+/// Adds or removes the walkthrough mod in the game folder.
+#[tauri::command]
+async fn walkthrough_set(state: State<'_, AppState>, save_dir: PathBuf, game: String, on: bool) -> CmdResult<()> {
+    let game_dir = game_dir_for(&state, &save_dir).ok_or("the game folder is not known")?;
+    if !on {
+        return renpy_walk::remove(&game_dir).map_err(err);
+    }
+    let script = script_for(&state, &game_dir, true).await?;
+    if script.is_empty() {
+        return Err("Emend could not read a game script in that folder".into());
+    }
+    let (walk, profile) = read_walkthrough(&state, &game_dir, &game, false).await?;
+    renpy_walk::install(&game_dir, &mod_names(&walk.names, &profile)).map_err(err)
+}
+
+/// Keeps the user's name for a variable, or drops it with `None`, and rewrites
+/// the mod if it is in the game.
+#[tauri::command]
+async fn walkthrough_name(state: State<'_, AppState>, save_dir: PathBuf, game: String, var: String, name: Option<String>) -> CmdResult<()> {
+    if game.trim().is_empty() {
+        return Err("the profile has no game".into());
+    }
+    let mut profile = state.load_profile(&game);
+    match name {
+        Some(n) => profile.names.insert(var, n.trim().to_string()),
+        None => profile.names.remove(&var),
+    };
+    state.store_profile(&profile)?;
+    if let Some(game_dir) = game_dir_for(&state, &save_dir).filter(|d| renpy_walk::installed(d)) {
+        let (walk, profile) = read_walkthrough(&state, &game_dir, &game, false).await?;
+        renpy_walk::install(&game_dir, &mod_names(&walk.names, &profile)).map_err(err)?;
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct GalleryLock {
+    /// The gallery screen, or "" for a `Gallery` condition.
+    screen: String,
+    cond: String,
+    atoms: Vec<TraceAtom>,
+}
+
+#[derive(Default, Serialize)]
+struct GalleryOut {
+    game_dir: Option<PathBuf>,
+    installed: bool,
+    galleries: usize,
+    music_rooms: usize,
+    replays: usize,
+    screens: Vec<String>,
+    locks: Vec<GalleryLock>,
+    /// The game's persistent data, which some locks read.
+    persistent: Option<PathBuf>,
+}
+
+/// What the game locks in its galleries, checked against the open save or
+/// persistent file when it belongs to `save_dir`. Nothing is written.
+#[tauri::command]
+async fn gallery(state: State<'_, AppState>, save_dir: PathBuf, session: Option<u32>, rescan: bool) -> CmdResult<GalleryOut> {
+    let Some(game_dir) = game_dir_for(&state, &save_dir) else { return Ok(GalleryOut::default()) };
+    let script = script_for(&state, &game_dir, rescan).await?;
+    // The open document's values, and whether it is the persistent file.
+    let open = session.and_then(|id| {
+        let sessions = state.sessions.lock().unwrap();
+        let s = sessions.get(&id).filter(|s| s.path.parent() == Some(&save_dir))?;
+        Some((s.doc.info().format == "renpy-persistent", save_values(s.doc.as_ref())))
+    });
+    let (persistent_open, values) = open.map_or((None, SaveValues::new()), |(p, v)| (Some(p), v));
+    // A save holds no persistent data, and the persistent file no save variables.
+    let check = |a: &Atom| {
+        let mut out = atom_out(a, &values);
+        let held = a.var().is_some_and(|v| persistent_open == Some(v.starts_with("persistent.")));
+        if !held {
+            out.state = "unknown";
+            out.to = None;
+        }
+        out
+    };
+    let g = &script.galleries;
+    let locks = g
+        .locks(&script.defaults)
+        .into_iter()
+        .map(|(screen, cond)| GalleryLock {
+            screen: screen.to_string(),
+            cond: cond.to_string(),
+            atoms: parse_lock(cond).iter().map(check).collect(),
+        })
+        .collect();
+    Ok(GalleryOut {
+        installed: renpy_gallery::installed(&game_dir),
+        game_dir: Some(game_dir),
+        galleries: g.galleries,
+        music_rooms: g.music_rooms,
+        replays: g.replays,
+        screens: g.screens.iter().cloned().collect(),
+        locks,
+        persistent: Some(save_dir.join("persistent")).filter(|p| p.is_file()),
+    })
+}
+
+/// Adds or removes the gallery mod in the game folder.
+#[tauri::command]
+fn gallery_set(state: State<'_, AppState>, save_dir: PathBuf, on: bool) -> CmdResult<()> {
+    let game_dir = game_dir_for(&state, &save_dir).ok_or("the game folder is not known")?;
+    if on {
+        renpy_gallery::install(&game_dir).map_err(err)
+    } else {
+        renpy_gallery::remove(&game_dir).map_err(err)
+    }
+}
+
+#[derive(Serialize)]
+struct RoomNeed {
+    name: String,
+    /// "met", "short" or "unknown" (no save of this game is open).
+    state: &'static str,
+    have: Option<String>,
+    path: Option<String>,
+    to: String,
+    /// Stands in for a switch or variable the save does not hold yet.
+    variable: Option<VarOut>,
+}
+
+#[derive(Serialize)]
+struct RoomEntry {
+    map: String,
+    event: String,
+    needs: Vec<RoomNeed>,
+}
+
+#[derive(Default, Serialize)]
+struct RoomsOut {
+    /// The game's data folder was found and read.
+    readable: bool,
+    maps: Vec<String>,
+    entries: Vec<RoomEntry>,
+}
+
+fn room_need(doc: Option<&dyn SaveDoc>, need: rpgmaker_gallery::Need) -> RoomNeed {
+    let (table, to) = match need.table {
+        Table::Switches => ("switches", "true".to_string()),
+        Table::Variables => ("variables", need.at_least.to_string()),
+    };
+    let mut out = RoomNeed { name: need.name, state: "unknown", have: None, path: None, to, variable: None };
+    let Some(doc) = doc else { return out };
+    // MV wraps its arrays in `@a`, MZ does not.
+    let arrays = [format!("{table}/_data/@a"), format!("{table}/_data")];
+    let Some(array) = arrays.into_iter().find(|a| doc.tree().find(a).is_some_and(|n| n.kind == Kind::List)) else {
+        return out;
+    };
+    let path = format!("{array}/{}", need.id);
+    if let Some(kind) = doc.unset_kind(&path) {
+        out.state = "short";
+        out.variable = Some(VarOut {
+            path: path.clone(),
+            name: need.id.to_string(),
+            key: out.name.clone(),
+            label: Some(out.name.clone()),
+            kind,
+            text: "unset".into(),
+            editable: true,
+            meta: None,
+            origin: None,
+            lens: Lens::Unsorted,
+            confidence: 0,
+            leaning: Lens::Unsorted,
+            group: None,
+            reasons: Vec::new(),
+        });
+    } else if let Some(value) = doc.tree().find(&path).and_then(|n| n.value.as_ref()) {
+        let met = match value {
+            Value::Bool(b) => Some(*b),
+            Value::Int(i) => Some(*i >= need.at_least),
+            Value::Float(f) => Some(*f >= need.at_least as f64),
+            Value::Str(_) => None,
+        };
+        out.state = met.map_or("unknown", |met| if met { "met" } else { "short" });
+        out.have = Some(value.text());
+    } else {
+        return out;
+    }
+    out.path = Some(path);
+    out
+}
+
+/// What the recollection room of an RPG Maker game waits for, checked against
+/// the open save when it is one of `save_dir`. Nothing is written.
+#[tauri::command]
+async fn recollection(state: State<'_, AppState>, save_dir: PathBuf, session: Option<u32>) -> CmdResult<RoomsOut> {
+    let Some(data) = rpgmaker_gallery::data_dir(&save_dir) else { return Ok(RoomsOut::default()) };
+    let rooms = tauri::async_runtime::spawn_blocking(move || rpgmaker_gallery::read(&data)).await.map_err(err)?;
+    let Some(rooms) = rooms else { return Ok(RoomsOut::default()) };
+    let sessions = state.sessions.lock().unwrap();
+    let doc = session.and_then(|id| sessions.get(&id)).filter(|s| s.path.parent() == Some(&save_dir)).map(|s| s.doc.as_ref());
+    let entries = rooms
+        .entries
+        .into_iter()
+        .map(|e| RoomEntry { map: e.map, event: e.event, needs: e.needs.into_iter().map(|n| room_need(doc.map(|d| d as _), n)).collect() })
+        .collect();
+    Ok(RoomsOut { readable: true, maps: rooms.maps, entries })
+}
+
+/// A game folder as it was before a mod went in.
+#[derive(Serialize, Deserialize)]
+struct Snapshot {
+    root: PathBuf,
+    taken: u64,
+    files: folder::Files,
+}
+
+#[derive(Serialize)]
+struct ModFiles {
+    /// When the snapshot was taken, if there is one.
+    snapshot: Option<u64>,
+    removals: Vec<Removal>,
+    holding: Option<PathBuf>,
+}
+
+fn snapshot_path(state: &AppState, root: &Path) -> PathBuf {
+    let name = format!("{:016x}.json", fingerprint(root.to_string_lossy().to_lowercase().as_bytes()));
+    state.config_path.with_file_name("snapshots").join(name)
+}
+
+fn load_snapshot(state: &AppState, root: &Path) -> Option<Snapshot> {
+    serde_json::from_slice(&fs::read(snapshot_path(state, root)).ok()?).ok()
+}
+
+fn mod_files_out(state: &AppState, root: &Path) -> ModFiles {
+    let removals = folder::removals(root);
+    let holding = folder::holding_dir(root).ok().filter(|d| d.is_dir());
+    ModFiles { snapshot: load_snapshot(state, root).map(|s| s.taken), removals, holding }
+}
+
+/// Folder work can take minutes on a big game.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> std::io::Result<T> + Send + 'static) -> CmdResult<T> {
+    tauri::async_runtime::spawn_blocking(work).await.map_err(err)?.map_err(err)
+}
+
+/// Before files move: the game must be closed, and what was read from it forgotten.
+fn about_to_change(state: &AppState, root: &Path) -> CmdResult<()> {
+    if let Some(name) = emend_safe::running_game(Some(root), None) {
+        return Err(format!("{name} is running; close the game first"));
+    }
+    state.scripts.lock().unwrap().remove(root);
+    state.flows.lock().unwrap().remove(root);
+    Ok(())
+}
+
+/// The install folder behind a save folder, when Emend can tell.
+#[tauri::command]
+async fn game_folder(state: State<'_, AppState>, save_dir: PathBuf) -> CmdResult<Option<PathBuf>> {
+    Ok(game_dir_for(&state, &save_dir))
+}
+
+/// What a Unity game folder holds in the way of mod loaders; `None` for others.
+#[tauri::command]
+async fn unity(root: PathBuf) -> CmdResult<Option<Unity>> {
+    tauri::async_runtime::spawn_blocking(move || emend_library::unity::detect(&root)).await.map_err(err)
+}
+
+#[tauri::command]
+async fn mod_files(state: State<'_, AppState>, root: PathBuf) -> CmdResult<ModFiles> {
+    if !root.is_dir() {
+        return Err("that folder is not there".into());
+    }
+    Ok(mod_files_out(&state, &root))
+}
+
+/// Records every file of the game, to compare with after a mod goes in.
+#[tauri::command]
+async fn mod_snapshot(state: State<'_, AppState>, root: PathBuf) -> CmdResult<ModFiles> {
+    folder::holding_dir(&root).map_err(err)?;
+    let dir = root.clone();
+    let files = blocking(move || folder::snapshot(&dir)).await?;
+    let taken = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let path = snapshot_path(&state, &root);
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(err)?;
+    }
+    let text = serde_json::to_vec(&Snapshot { root: root.clone(), taken, files }).map_err(err)?;
+    emend_safe::atomic_write(&path, &text).map_err(err)?;
+    Ok(mod_files_out(&state, &root))
+}
+
+/// What differs from the clean copy, or from the snapshot when none is given.
+#[tauri::command]
+async fn mod_compare(state: State<'_, AppState>, root: PathBuf, clean: Option<PathBuf>) -> CmdResult<Changes> {
+    match clean {
+        Some(clean) => {
+            if !clean.is_dir() || clean.starts_with(&root) || root.starts_with(&clean) {
+                return Err("pick a clean copy that is a separate folder".into());
+            }
+            blocking(move || folder::compare(&root, &Baseline::Copy(&clean))).await
+        }
+        None => {
+            let snapshot = load_snapshot(&state, &root).ok_or("there is no snapshot of this game")?;
+            blocking(move || folder::compare(&root, &Baseline::Snapshot(&snapshot.files))).await
+        }
+    }
+}
+
+/// Moves added files beside the game, and brings changed ones back from the
+/// clean copy. Both can be undone.
+#[tauri::command]
+async fn mod_take_out(
+    state: State<'_, AppState>,
+    root: PathBuf,
+    out: Vec<String>,
+    clean: Option<PathBuf>,
+    restore: Vec<String>,
+) -> CmdResult<ModFiles> {
+    about_to_change(&state, &root)?;
+    let dir = root.clone();
+    blocking(move || folder::take_out(&dir, &out, clean.as_deref(), &restore)).await?;
+    Ok(mod_files_out(&state, &root))
+}
+
+#[tauri::command]
+async fn mod_put_back(state: State<'_, AppState>, root: PathBuf, id: String) -> CmdResult<ModFiles> {
+    about_to_change(&state, &root)?;
+    let dir = root.clone();
+    blocking(move || folder::put_back(&dir, &id)).await?;
+    Ok(mod_files_out(&state, &root))
 }
 
 /// Forgets the folder picked for these saves.
@@ -1074,6 +1542,14 @@ pub fn run() {
             backups,
             restore_backup,
             set_backup_keep,
+            set_label,
+            game_folder,
+            unity,
+            mod_files,
+            mod_snapshot,
+            mod_compare,
+            mod_take_out,
+            mod_put_back,
             set_start_mode,
             dowse,
             profile,
@@ -1088,6 +1564,12 @@ pub fn run() {
             fix_write,
             rescue_set,
             trace,
+            walkthrough,
+            walkthrough_set,
+            walkthrough_name,
+            gallery,
+            gallery_set,
+            recollection,
             about,
             reveal,
             launch_path,
@@ -1100,6 +1582,31 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn labels_are_trimmed_kept_and_forgotten_when_blank() {
+        let mut cfg = Config::default();
+        cfg.set_label("a.save".into(), "  Before the fight ", "", 7);
+        let again: Config = serde_json::from_str(&serde_json::to_string(&cfg).unwrap()).unwrap();
+        assert_eq!(again.labels[Path::new("a.save")], Label { name: "Before the fight".into(), note: String::new(), modified: 7 });
+        cfg.set_label("a.save".into(), " ", "", 8);
+        assert!(cfg.labels.is_empty());
+        // A config written before labels existed still loads.
+        assert!(serde_json::from_str::<Config>("{}").unwrap().labels.is_empty());
+    }
+
+    #[test]
+    fn corrected_names_win_and_are_kept() {
+        let game = "label start:\n    menu:\n        \"a\":\n            $ gold += 1\n".to_string();
+        let flow = Flow::parse(&[game], &[]);
+        let mut profile = Profile::default();
+        profile.names.insert("gold".into(), "Coins".into());
+        profile.names.insert("gone".into(), "Old".into());
+        let (choices, names) = walk_names(&flow, &Script::default(), &profile);
+        assert_eq!((choices, names[0].name.as_str(), names[0].auto.as_str()), (1, "Coins", "Gold"));
+        let given = mod_names(&names, &profile);
+        assert_eq!((given["gold"].as_str(), given["gone"].as_str()), ("Coins", "Old"));
+    }
 
     #[test]
     fn profile_files_are_slugs() {

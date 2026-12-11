@@ -3,7 +3,7 @@
 
 use crate::json::JsonDoc;
 use crate::{corrupt, DocInfo, ReadContext, Result, SaveDoc, SaveFormat};
-use emend_tree::{Node, Tree, Value};
+use emend_tree::{Kind, Node, Tree, Value};
 use std::io::{Read, Write};
 use std::path::Path;
 
@@ -178,7 +178,10 @@ impl SaveDoc for RpgMakerSave {
     }
 
     fn set_value(&mut self, path: &str, value: &Value) -> Result<()> {
-        self.doc.set_value(path, value)?;
+        match self.slot(path) {
+            Some((array, index, _)) => self.doc.set_slot(array, index, value)?,
+            None => self.doc.set_value(path, value)?,
+        }
         self.names.apply(&mut self.doc.tree_mut().root);
         Ok(())
     }
@@ -192,6 +195,28 @@ impl SaveDoc for RpgMakerSave {
 
     fn payload(&self) -> Vec<u8> {
         self.doc.text().as_bytes().to_vec()
+    }
+
+    fn unset_kind(&self, path: &str) -> Option<Kind> {
+        self.slot(path).map(|(_, _, kind)| kind)
+    }
+}
+
+impl RpgMakerSave {
+    /// A switch or variable that is null or past the end of its array: the
+    /// game reads it as off or zero until something sets it.
+    fn slot<'a>(&self, path: &'a str) -> Option<(&'a str, usize, Kind)> {
+        let (array, index) = path.rsplit_once('/')?;
+        let kind = match array {
+            "switches/_data" | "switches/_data/@a" => Kind::Bool,
+            "variables/_data" | "variables/_data/@a" => Kind::Int,
+            _ => return None,
+        };
+        let index = index.parse().ok().filter(|i| (1..100_000).contains(i))?;
+        let tree = self.doc.tree();
+        tree.find(array).filter(|n| n.kind == Kind::List)?;
+        let unset = tree.find(path).is_none_or(|n| n.value.is_none() && n.summary.as_deref() == Some("null"));
+        unset.then_some((array, index, kind))
     }
 }
 
@@ -212,6 +237,24 @@ mod tests {
     fn mz_round_trip_payload() {
         let bytes = encode_mz(JSON).unwrap();
         assert_eq!(decode_mz(&bytes).unwrap(), JSON);
+    }
+
+    #[test]
+    fn a_missing_switch_or_variable_can_be_set() {
+        let path = Path::new("file1.rmmzsave");
+        let bytes = encode_mz(JSON).unwrap();
+        let mut doc = RpgMakerFormat.read(&ReadContext { path, keys: None }, &bytes).unwrap();
+        assert_eq!(doc.unset_kind("switches/_data/4"), Some(Kind::Bool));
+        assert_eq!(doc.unset_kind("variables/_data/@a/3"), Some(Kind::Int));
+        // Already has a value, or is not a switch at all.
+        assert_eq!(doc.unset_kind("switches/_data/1"), None);
+        assert_eq!(doc.unset_kind("party/_gold"), None);
+        doc.set_value("switches/_data/4", &Value::Bool(true)).unwrap();
+        doc.set_value("switches/_data/2", &Value::Bool(true)).unwrap();
+        doc.set_value("variables/_data/@a/3", &Value::Int(7)).unwrap();
+        let text = String::from_utf8(doc.payload()).unwrap();
+        assert!(text.contains(r#""switches":{"_data":[null,true,true,null,true]}"#), "{text}");
+        assert!(text.contains(r#""@a":[null,5,0,7]"#), "{text}");
     }
 
     #[test]

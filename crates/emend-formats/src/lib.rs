@@ -6,13 +6,16 @@ mod nrbf;
 mod pickle;
 mod renpy;
 pub mod renpy_fix;
+pub mod renpy_gallery;
 pub mod renpy_rescue;
 pub mod renpy_trace;
+pub mod renpy_walk;
 pub mod renpy_sign;
 mod rpgmaker;
+pub mod rpgmaker_gallery;
 mod xml;
 
-use emend_tree::{Tree, Value, ValueError};
+use emend_tree::{Kind, Tree, Value, ValueError};
 use serde::Serialize;
 use std::path::Path;
 
@@ -75,6 +78,11 @@ pub trait SaveDoc: Send + Sync {
     fn tree(&self) -> &Tree;
     /// Applies one edit. The tree is rebuilt so later edits see fresh offsets.
     fn set_value(&mut self, path: &str, value: &Value) -> Result<()>;
+    /// The kind a value the game reads at `path` takes, when the save holds
+    /// none yet and [`SaveDoc::set_value`] can add it.
+    fn unset_kind(&self, _path: &str) -> Option<Kind> {
+        None
+    }
     fn to_bytes(&self) -> Result<Vec<u8>>;
     /// What the round-trip gate compares: the decompressed payload for
     /// compressed containers, the file itself otherwise.

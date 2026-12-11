@@ -1,6 +1,8 @@
 //! Every write goes through here: backup first, atomic replace, then read the
 //! file back and confirm only the approved paths changed.
 
+pub mod folder;
+
 use emend_formats::{open, verify_roundtrip, FormatError};
 use emend_tree::SetValue;
 use serde::Serialize;
@@ -28,8 +30,14 @@ pub enum SafeError {
 
 /// A cheap content fingerprint, to notice a game rewriting the save behind us.
 pub fn fingerprint(bytes: &[u8]) -> u64 {
-    // FNV-1a
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
+    fnv(FNV_START, bytes)
+}
+
+const FNV_START: u64 = 0xcbf2_9ce4_8422_2325;
+
+/// FNV-1a, which can be fed a file a piece at a time.
+fn fnv(h: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(h, |h, &b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
 }
 
 /// Writes to a temporary file in the same folder, flushes it to disk, then swaps
@@ -220,8 +228,15 @@ pub struct WriteReport {
     pub size: u64,
 }
 
+/// Stands for a JSON null, which no string in a save can equal by accident.
+const NULL: &str = "\0null";
+
 fn values(doc: &dyn emend_formats::SaveDoc) -> HashMap<String, String> {
-    doc.tree().variables().iter().map(|n| (n.path.clone(), n.text())).collect()
+    let text = |n: &emend_tree::Node| match &n.value {
+        None if n.summary.as_deref() == Some("null") => NULL.to_string(),
+        _ => n.text(),
+    };
+    doc.tree().variables().iter().map(|n| (n.path.clone(), text(n))).collect()
 }
 
 pub fn write_save(plan: &WritePlan) -> Result<WriteReport, SafeError> {
@@ -262,7 +277,10 @@ pub fn write_save(plan: &WritePlan) -> Result<WriteReport, SafeError> {
         if after != expected {
             return Err("values read back differ from the plan".into());
         }
-        let mut changed: Vec<String> = after.iter().filter(|(p, v)| before.get(*p) != Some(v)).map(|(p, _)| p.clone()).collect();
+        // Setting a value past the end of an array adds empty entries before it.
+        let padding = |p: &String, v: &String| v == NULL && !before.contains_key(p);
+        let mut changed: Vec<String> =
+            after.iter().filter(|(p, v)| before.get(*p) != Some(v) && !padding(p, v)).map(|(p, _)| p.clone()).collect();
         if let Some(p) = changed.iter().find(|p| !allowed.contains(*p)) {
             return Err(format!("{p} changed without an edit"));
         }
@@ -348,6 +366,19 @@ mod tests {
         restore(&d.join("backups"), &list[0], 0).unwrap();
         assert_eq!(fs::read_to_string(&save).unwrap(), r#"{"gold": 5, "day": 2}"#);
         assert_eq!(list_backups(&d.join("backups")).len(), 2);
+    }
+
+    #[test]
+    fn writes_a_switch_the_save_did_not_hold() {
+        let d = scratch("unset");
+        let save = d.join("file1.rpgsave");
+        // LZString Base64 of {"switches":{"_data":[null,true]}}
+        fs::write(&save, include_bytes!("../tests/switches.rpgsave")).unwrap();
+        let opened = fingerprint(&fs::read(&save).unwrap());
+        let edits = [SetValue { path: "switches/_data/4".into(), value: Value::Bool(true) }];
+        let plan = WritePlan { source: &save, target: &save, backups: &d.join("backups"), game: "Test", opened, edits: &edits, keep: 0 };
+        // The empty entries added before it are not reported as changes.
+        assert_eq!(write_save(&plan).unwrap().changed, ["switches/_data/4"]);
     }
 
     #[test]

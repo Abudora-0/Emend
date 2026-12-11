@@ -15,6 +15,7 @@
   let siblings = $state<SaveEntry[]>([]);
 
   const doc = $derived(app.doc);
+  const labels = $derived(app.library?.labels ?? {});
   const vars = $derived(doc?.variables ?? []);
   const smart = $derived(app.mode === "smart");
 
@@ -120,7 +121,9 @@
     <div class="tile">{initial(doc.game.name)}</div>
     <div class="title">
       <span class="h">{doc.game.name}</span>
-      <span class="mono muted">{doc.info.engine} / {doc.info.container} / {doc.slot}</span>
+      <span class="mono muted">
+        {doc.info.engine} / {doc.info.container} / {doc.slot}{labels[doc.path]?.name ? `: ${labels[doc.path].name}` : ""}
+      </span>
     </div>
     {#if siblings.length > 1}
       <div class="slots" aria-label="Other saves of this game">
@@ -128,7 +131,7 @@
           <button
             class="slot"
             class:on={s.path === doc.path}
-            title="{s.slot} ({s.file_name})"
+            title="{s.slot} ({s.file_name}){labels[s.path]?.name ? `: ${labels[s.path].name}` : ''}"
             aria-label="Open {s.slot}"
             aria-current={s.path === doc.path ? "true" : undefined}
             onclick={() => s.path !== doc.path && app.open(s.path)}>{siblingLabel(s)}</button>

@@ -289,11 +289,11 @@ fn is_identifier(name: &str) -> bool {
         && !KEYWORDS.contains(&name)
 }
 
-fn is_ours(path: &Path) -> bool {
+pub(crate) fn is_ours(path: &Path) -> bool {
     fs::read_to_string(path).is_ok_and(|t| t.starts_with(MARKER))
 }
 
-fn write_ours(path: &Path, text: &str) -> Result<()> {
+pub(crate) fn write_ours(path: &Path, text: &str) -> Result<()> {
     if path.exists() && !is_ours(path) {
         return Err(FormatError::Unsupported(format!("{} exists and Emend did not write it", path.display())));
     }
@@ -303,9 +303,9 @@ fn write_ours(path: &Path, text: &str) -> Result<()> {
     Ok(())
 }
 
-fn remove_ours(path: &Path) -> Result<()> {
+pub(crate) fn remove_ours(path: &Path) -> Result<()> {
     if !is_ours(path) {
-        return Err(FormatError::Unsupported("that fix is not in place".into()));
+        return Err(FormatError::Unsupported("that file is not there to remove".into()));
     }
     fs::remove_file(path)?;
     let _ = fs::remove_file(path.with_extension("rpyc"));

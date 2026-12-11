@@ -92,6 +92,37 @@ impl JsonDoc {
     }
 }
 
+impl JsonDoc {
+    /// Gives element `index` of the array at `array` a value when it has none,
+    /// filling any gap before it with nulls, as the game's own arrays do.
+    pub(crate) fn set_slot(&mut self, array: &str, index: usize, value: &Value) -> Result<()> {
+        let missing = || FormatError::NoPath(format!("{array}/{index}"));
+        let node = self.tree.find(array).filter(|n| n.kind == Kind::List).ok_or_else(missing)?;
+        let end = node.origin.as_ref().ok_or_else(missing)?.end;
+        let token = encode(value, false)?;
+        let mut text = self.text.clone();
+        match node.children.get(index) {
+            Some(child) => {
+                let o = child.origin.as_ref().ok_or_else(missing)?;
+                if text.get(o.start..o.end) != Some("null") {
+                    return Err(missing());
+                }
+                text.replace_range(o.start..o.end, &token);
+            }
+            None => {
+                let mut add: String = (node.children.len()..index).map(|i| if i > 0 { ",null" } else { "null" }).collect();
+                if index > 0 {
+                    add.push(',');
+                }
+                add.push_str(&token);
+                text.insert_str(end - 1, &add);
+            }
+        }
+        *self = JsonDoc::parse_layer(text, &self.file, self.layer)?;
+        Ok(())
+    }
+}
+
 /// Replaces every string that holds a JSON object or array with that
 /// document's own tree.
 fn open_nested(node: &mut Node, file: &str, layer: usize, out: &mut Vec<Nested>) {

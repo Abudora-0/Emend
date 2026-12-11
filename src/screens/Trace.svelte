@@ -90,22 +90,6 @@
     return `Skips the replay: sets ${list}, then you review and write as usual.`;
   });
 
-  function stage() {
-    if (!doc) return;
-    let n = 0;
-    for (const a of stageable) {
-      const v = doc.variables.find((x) => x.path === a.path);
-      if (v && a.to !== null) {
-        app.stage(v, a.to);
-        n++;
-      }
-    }
-    if (n) {
-      app.screen = "editor";
-      app.notify("ok", `Staged ${n} ${n === 1 ? "change" : "changes"}. Nothing is written until you review it.`);
-    }
-  }
-
   function outlook(g: { var: string; now: number | null; need: number | null; best: number }) {
     const total = (g.now ?? 0) + g.best;
     if (g.need === null) return { total, text: "The best pick at each menu adds up to this." };
@@ -185,7 +169,7 @@
       </section>
 
       <div class="stage">
-        <button class="btn primary big" onclick={stage} disabled={!stageable.length}>
+        <button class="btn primary big" onclick={() => app.stageAll(stageable)} disabled={!stageable.length}>
           {stageable.length ? `Stage ${stageable.length === 1 ? "this change" : `these ${stageable.length} changes`} in Editor` : "Nothing to stage"}
         </button>
         {#if stageable.length}

@@ -39,6 +39,10 @@ pub struct Script {
     pub node_label: HashMap<(String, i64, i64), String>,
     /// Functions defined with `def`.
     pub defs: HashSet<String>,
+    /// `(variable, shown name)` for each `Character` the game defines.
+    pub characters: Vec<(String, String)>,
+    /// What the game's own scripts show of its galleries.
+    pub galleries: crate::renpy_gallery::Galleries,
     /// The game itself handles a save that fails to load.
     pub load_handler: bool,
     /// A loose script added to the game, by hand or by a mod, that does.
@@ -182,6 +186,7 @@ impl Script {
 
     fn add_source(&mut self, text: &str) {
         if !self.in_engine {
+            self.galleries.read_source(text);
             self.sources.push(text.to_string());
             self.load_handler |= text.contains("load_failed_label");
         }
@@ -200,13 +205,18 @@ impl Script {
                 if !name.is_empty() && !name.contains('.') && !name.starts_with('_') {
                     self.defaults.push(name);
                 }
-            } else if let Some(rest) = t.strip_prefix("define config.version") {
-                if self.version.is_none() {
-                    self.version = quoted(rest);
+            } else if let Some(rest) = t.strip_prefix("define ").or_else(|| t.strip_prefix("$ ")) {
+                if let Some((var, value)) = rest.split_once('=') {
+                    self.add_character(var.trim(), value);
                 }
-            } else if let Some(rest) = t.strip_prefix("define config.save_directory") {
-                if self.save_directory.is_none() {
-                    self.save_directory = quoted(rest);
+                if let Some(rest) = rest.strip_prefix("config.version") {
+                    if self.version.is_none() {
+                        self.version = quoted(rest);
+                    }
+                } else if let Some(rest) = rest.strip_prefix("config.save_directory") {
+                    if self.save_directory.is_none() {
+                        self.save_directory = quoted(rest);
+                    }
                 }
             }
         }
@@ -225,6 +235,9 @@ impl Script {
         self.compiled += 1;
         if !has_source {
             self.trees.push(crate::renpy_trace::from_ast(&p));
+            if !self.in_engine {
+                self.galleries.read_compiled(&p);
+            }
         }
         for (id, obj) in p.objs.iter().enumerate() {
             match obj {
@@ -266,6 +279,11 @@ impl Script {
                             self.defaults.push(v.to_string());
                         }
                     }
+                    if class == "renpy.ast.Define" && store == "store" {
+                        if let (Some(var), Some(code)) = (text("varname"), a.get("code").and_then(|&c| first_str(&p, c))) {
+                            self.add_character(var, &code);
+                        }
+                    }
                     if class == "renpy.ast.Define" && store == "store.config" {
                         let value = || a.get("code").and_then(|&c| first_str(&p, c)).and_then(|s| quoted(&s));
                         match text("varname") {
@@ -276,6 +294,20 @@ impl Script {
                     }
                 }
                 _ => {}
+            }
+        }
+    }
+
+    /// Notes `var` when `value` creates a character with a fixed name.
+    fn add_character(&mut self, var: &str, value: &str) {
+        let value = value.trim();
+        let Some(args) = ["Character(", "DynamicCharacter("].iter().find_map(|f| value.strip_prefix(f)) else { return };
+        let args = args.trim_start();
+        let args = args.strip_prefix("_(").unwrap_or(args).trim_start();
+        // A first argument that is not a string is a variable, so no name yet.
+        if args.starts_with(['"', '\'']) && var.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            if let Some(name) = quoted(args).filter(|n| !n.is_empty()) {
+                self.characters.push((var.to_string(), name));
             }
         }
     }
@@ -822,6 +854,15 @@ mod tests {
         let attrs = &s.classes["Relationship"];
         assert!(attrs.contains("points") && attrs.contains("met") && attrs.len() == 2);
         assert!(s.words.contains("aff_mika"));
+    }
+
+    #[test]
+    fn characters_with_a_fixed_name_are_collected() {
+        let mut s = Script::default();
+        s.add_source(
+            "define mk = Character(\"Mika\", color=\"#fff\")\ndefine a = Character(_('Ann'))\ndefine mc = Character(player_name)\n$ n = Character(None)\n",
+        );
+        assert_eq!(s.characters, [("mk".to_string(), "Mika".to_string()), ("a".to_string(), "Ann".to_string())]);
     }
 
     fn unhex(h: &str) -> Vec<u8> {

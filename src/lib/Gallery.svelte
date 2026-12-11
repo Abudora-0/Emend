@@ -1,0 +1,148 @@
+<script lang="ts">
+  import { api, errorText, type GalleryLock, type GalleryOut, type TraceAtom } from "./api";
+  import { app } from "./store.svelte";
+
+  let { saveDir, game, locate }: { saveDir: string; game: string; locate: () => Promise<boolean> } = $props();
+
+  let out = $state<GalleryOut | null>(null);
+  let loading = $state(false);
+  let failure = $state<string | null>(null);
+  let busy = $state(false);
+
+  $effect(() => {
+    load(saveDir, app.doc?.session ?? null, false);
+  });
+
+  async function load(dir: string, session: number | null, rescan: boolean) {
+    loading = true;
+    failure = null;
+    try {
+      const o = await api.gallery(dir, session, rescan);
+      if (dir === saveDir) out = o;
+    } catch (e) {
+      failure = errorText(e);
+    } finally {
+      loading = false;
+    }
+  }
+
+  const reload = (rescan = false) => load(saveDir, app.doc?.session ?? null, rescan);
+
+  async function pickFolder() {
+    if (await locate()) await reload(true);
+  }
+
+  async function set(on: boolean) {
+    busy = true;
+    try {
+      await api.gallerySet(saveDir, on);
+      app.notify("ok", on ? "Gallery unlock added. It works from the next time the game starts." : "Gallery unlock removed.");
+      await reload();
+    } catch (e) {
+      app.notify("error", errorText(e));
+    } finally {
+      busy = false;
+    }
+  }
+
+  const count = (n: number, one: string, many: string) => (n ? `${n} ${n === 1 ? one : many}` : "");
+  const found = $derived(
+    out
+      ? [
+          count(out.galleries, "gallery object", "gallery objects"),
+          count(out.music_rooms, "music room", "music rooms"),
+          count(out.replays, "replay button", "replay buttons"),
+          count(out.screens.length, "gallery screen", "gallery screens"),
+        ].filter(Boolean)
+      : [],
+  );
+
+  const stageable = (lock: GalleryLock) =>
+    lock.atoms.filter(
+      (a) => (a.state === "short" || a.state === "unset") && a.to !== null && app.doc?.variables.some((v) => v.path === a.path && v.editable),
+    );
+
+  const persistentOpen = $derived(!!out?.persistent && app.doc?.path === out.persistent);
+
+  function stateText(a: TraceAtom) {
+    if (a.state === "met") return "met";
+    if (a.state === "unknown") return "cannot check";
+    if (a.state === "unset") return "not set";
+    return a.have === null || a.have === "false" ? "not yet" : `is ${a.have}`;
+  }
+</script>
+
+{#if failure}
+  <p class="msg error">{failure}</p>
+{:else if !out}
+  <p>Reading the game's script. Large games take a few seconds.</p>
+{:else if !out.game_dir}
+  <div class="card">
+    <div class="head"><span class="ftitle">Where is {game} installed?</span></div>
+    <p>The gallery unlock goes in the game's folder: the one with the game's .exe and a folder called game.</p>
+    <div><button class="btn small primary" onclick={pickFolder}>Locate game folder</button></div>
+  </div>
+{:else}
+  <div class="card">
+    <div class="head">
+      <span class="ftitle">Unlock galleries</span>
+      <span class="tag unsure">Untested</span>
+    </div>
+    <p>
+      Adds one script to the game. The engine's galleries, music rooms and replay buttons open, and gallery screens treat every
+      scene, picture and track as seen. The story still gets the true answer, nothing is written to your saves or persistent
+      data, and removing the script locks things again. A replay of a scene you have not reached can use names that are not set
+      yet.
+    </p>
+    <p class="hint">
+      {found.length ? `Found ${found.join(", ")}.` : "Emend found no gallery in this game's script, so the script may change nothing."}
+    </p>
+    <div class="act">
+      <button class="btn small" class:primary={!out.installed} onclick={() => set(!out!.installed)} disabled={busy}>
+        {busy ? "Working..." : out.installed ? "Remove from game" : "Add to game"}
+      </button>
+      {#if out.installed}<span class="hint">In the game.</span>{/if}
+      <button class="link read" onclick={() => reload(true)} disabled={loading}>{loading ? "Reading..." : "Read again"}</button>
+    </div>
+  </div>
+
+  {#if out.locks.length}
+    <div class="eyebrow">Locked by save values</div>
+    <div class="card">
+      <p>
+        The script above does not change these: the game checks its own values. Open a save to compare it, or the persistent
+        data for conditions that start with <span class="code">persistent.</span>, then stage what is missing. Locks inside the
+        game's own code are not listed.
+      </p>
+      {#if out.persistent && !persistentOpen}
+        <div><button class="btn small" onclick={() => app.open(out!.persistent!)}>Open persistent data</button></div>
+      {/if}
+      {#each out.locks as lock, i (i)}
+        {@const ready = stageable(lock)}
+        <div class="lock">
+          <div class="cond">
+            <span class="mono">{lock.cond}</span>
+            <span class="muted from">{lock.screen || "Gallery condition"}</span>
+          </div>
+          <span class="states">
+            {#each lock.atoms as a, j (j)}<span class="state {a.state}" title={a.text}>{stateText(a)}</span>{/each}
+          </span>
+          {#if ready.length}
+            <button class="btn small" onclick={() => app.stageAll(ready)}>Stage</button>
+          {/if}
+        </div>
+      {/each}
+    </div>
+  {/if}
+{/if}
+
+<style>
+  .read { margin-left: auto; }
+  .lock { display: flex; align-items: center; gap: 12px; padding: 8px 0 0; border-top: 1px solid var(--line); }
+  .cond { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .cond .mono { font-size: 12px; overflow-wrap: anywhere; }
+  .from { font-size: 11.5px; }
+  .states { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; font-size: 12px; color: var(--muted); }
+  .state.met { color: var(--progress); }
+  .state.short, .state.unset { color: var(--butter); }
+</style>

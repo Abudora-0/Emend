@@ -14,6 +14,7 @@
   import Profile from "./screens/Profile.svelte";
   import Fix from "./screens/Fix.svelte";
   import Trace from "./screens/Trace.svelte";
+  import Mods from "./screens/Mods.svelte";
 
   let searchInput = $state<HTMLInputElement>();
   let dragging = $state(false);
@@ -85,6 +86,8 @@
       <Fix />
     {:else if app.screen === "trace"}
       <Trace />
+    {:else if app.screen === "mods"}
+      <Mods />
     {:else if app.screen === "settings"}
       <Settings />
     {/if}

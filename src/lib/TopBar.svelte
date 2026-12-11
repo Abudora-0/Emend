@@ -10,6 +10,7 @@
     { id: "dowse", label: "Dowse" },
     { id: "fix", label: "Fix", beta: true },
     { id: "trace", label: "Trace", beta: true },
+    { id: "mods", label: "Mods", beta: true },
     { id: "profile", label: "Profile" },
   ];
 
@@ -74,4 +75,12 @@
   .gear:hover { color: var(--text); }
   .gear.on { background: var(--raised); color: var(--text); }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--progress); }
+
+  @media (max-width: 1240px) {
+    header { gap: 12px; padding: 0 16px; }
+    nav { gap: 2px; }
+    nav button { padding: 7px 9px; }
+    .beta { margin-left: 4px; padding: 1px 3px; }
+    .cmd .kbd { display: none; }
+  }
 </style>

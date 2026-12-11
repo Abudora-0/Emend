@@ -385,6 +385,59 @@ pub fn classify(tree: &Tree, engine: &str, opts: &Options) -> HashMap<String, Gu
     out
 }
 
+/// Short forms games use in variable names, spelled out.
+const SPELLED: &[(&str, &str)] = &[
+    ("aff", "affection"), ("affect", "affection"), ("rel", "relationship"), ("rship", "relationship"), ("pts", "points"),
+    ("pt", "points"), ("lp", "love points"), ("rp", "relationship points"), ("corr", "corruption"), ("sub", "submission"),
+    ("dom", "dominance"), ("rep", "reputation"), ("str", "strength"), ("int", "intelligence"), ("cha", "charisma"),
+];
+
+/// A variable name as a player would say it, such as "Mika affection" for
+/// `aff_mika`. `characters` are the game's `(variable, shown name)` pairs.
+/// Empty when a profile rule marks the variable as noise.
+pub fn readable_name(var: &str, characters: &[(String, String)], rules: &[Rule]) -> String {
+    let var = var.strip_prefix("store.").unwrap_or(var);
+    let last = var.rsplit('.').next().unwrap_or(var);
+    let lens = rules.iter().find(|r| r.on && r.matches(last, var)).map(|r| r.lens);
+    if lens == Some(Lens::Noise) {
+        return String::new();
+    }
+    // `mika.love` needs its owner to make sense.
+    let mut words = tokens(&var.replace('.', "_"));
+    let mut who = None;
+    for (key, name) in characters {
+        let first = name.split_whitespace().next().unwrap_or("").to_lowercase();
+        // A name with `[...]` in it is filled in while playing.
+        if first.len() < 2 || name.contains('[') {
+            continue;
+        }
+        let key = key.to_lowercase();
+        if let Some(i) = words.iter().position(|w| *w == first || *w == key) {
+            words.remove(i);
+            who = Some(name.clone());
+            break;
+        }
+    }
+    let rest = words
+        .iter()
+        .map(|w| SPELLED.iter().find(|(short, _)| short == w).map_or(w.as_str(), |(_, long)| long))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let rest = match (rest.is_empty(), lens) {
+        (true, Some(Lens::Hearts)) => "affection".to_string(),
+        (true, Some(Lens::Money)) => "money".to_string(),
+        _ => rest,
+    };
+    match who {
+        Some(who) if rest.is_empty() => who,
+        Some(who) => format!("{who} {rest}"),
+        None => {
+            let mut c = rest.chars();
+            c.next().map_or_else(|| var.to_string(), |first| first.to_uppercase().chain(c).collect())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -480,5 +533,20 @@ mod tests {
         let g = classify(&t, "Ren'Py 8", &opts);
         assert_eq!(g["store/v_204"].lens, Lens::Money);
         assert_eq!(g["store/v_204"].reasons[0].layer, Layer::Profile);
+    }
+
+    #[test]
+    fn variables_read_as_names() {
+        let cast = [("mk".to_string(), "Mika".to_string()), ("mc".to_string(), "[player]".to_string())];
+        let rules = [Rule { pattern: "v_*".into(), lens: Lens::Noise, on: true }, Rule { pattern: "mika".into(), lens: Lens::Hearts, on: true }];
+        let name = |v: &str| readable_name(v, &cast, &rules);
+        assert_eq!(name("aff_mika"), "Mika affection");
+        assert_eq!(name("mikaRel"), "Mika relationship");
+        assert_eq!(name("mk_lp"), "Mika love points");
+        assert_eq!(name("mika"), "Mika affection");
+        assert_eq!(name("store.gold"), "Gold");
+        assert_eq!(name("mika.love"), "Mika love");
+        assert_eq!(name("mc_courage"), "Mc courage");
+        assert_eq!(name("v_204"), "");
     }
 }
