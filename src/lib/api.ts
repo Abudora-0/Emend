@@ -65,6 +65,7 @@ export interface GalleryLock { screen: string; cond: string; atoms: TraceAtom[] 
 export interface GalleryOut {
   game_dir: string | null; installed: boolean; galleries: number; music_rooms: number; replays: number;
   screens: string[]; locks: GalleryLock[]; persistent: string | null;
+  records: { class: string; total: number; locked: string[] | null }[];
 }
 export interface RoomNeed {
   name: string; state: "met" | "short" | "unknown"; have: string | null; path: string | null; to: string; variable: Variable | null;

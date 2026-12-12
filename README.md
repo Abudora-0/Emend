@@ -85,7 +85,7 @@ The Mods tab can add one script, `game/zz_emend_walkthrough.rpy`, that writes a 
 
 ### Gallery unlock (experimental)
 
-For **Ren'Py**, the Mods tab adds `game/zz_emend_gallery.rpy`. The engine's galleries, music rooms and replay buttons open, and screens that look like galleries treat every scene, picture and track as seen. The story still gets the true answer and nothing is written to your saves or persistent data. Galleries that check the game's own variables are listed with their conditions, so you can stage the values in the Editor.
+For **Ren'Py**, the Mods tab adds `game/zz_emend_gallery.rpy`. The engine's galleries, music rooms and replay buttons open, and screens that look like galleries treat every scene, picture and track as seen. Games that keep their own unlock records, with an `unlocked` property on a class, open too, except trophies and achievements. Emend shows how many of those the persistent data says are unlocked. The story still gets the true answer and nothing is written to your saves or persistent data. Galleries that check the game's own variables are listed with their conditions, so you can stage the values in the Editor.
 
 For **RPG Maker MV and MZ**, Emend reads the maps in the game's `data` folder that look like a recollection room and lists the switches and variables their scenes wait for. Stage what is missing in a save, review it and write it like any other edit, with a restore point.
 

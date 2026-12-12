@@ -251,6 +251,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hints_never_become_text_tags() {
+        // A name or value with braces or brackets must show as it is.
+        let text = script(&BTreeMap::new());
+        assert!(text.contains("substitute=False"));
+        assert!(text.contains(r#"text.replace("{", "{{")"#));
+    }
+
+    #[test]
     fn names_from_a_game_stay_inside_their_strings() {
         let names = BTreeMap::from([("aff".to_string(), "Mika\"\n    import os #".to_string())]);
         let text = script(&names);

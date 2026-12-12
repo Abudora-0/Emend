@@ -1115,8 +1115,65 @@ struct GalleryOut {
     replays: usize,
     screens: Vec<String>,
     locks: Vec<GalleryLock>,
+    records: Vec<GalleryRecords>,
     /// The game's persistent data, which some locks read.
     persistent: Option<PathBuf>,
+}
+
+/// One of the game's own kinds of unlockable, such as its scenes.
+#[derive(Serialize)]
+struct GalleryRecords {
+    class: String,
+    total: usize,
+    /// Those not unlocked yet; `None` when the persistent data does not say.
+    locked: Option<Vec<String>>,
+}
+
+/// What each persistent field that lists unlocked things holds, by lowercase
+/// field name. A list holds strings; a set is saved with its members as keys.
+fn unlock_lists<'a>(values: impl Iterator<Item = (&'a str, Option<&'a emend_tree::Value>)>) -> Vec<(String, BTreeSet<String>)> {
+    let mut lists: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (path, value) in values {
+        let Some((field, rest)) = path.strip_prefix("persistent/").map(|p| p.split_once('/').unwrap_or((p, ""))) else {
+            continue;
+        };
+        if !field.to_lowercase().contains("unlock") {
+            continue;
+        }
+        let list = lists.entry(field.to_lowercase()).or_default();
+        match value {
+            Some(emend_tree::Value::Str(s)) => {
+                list.insert(s.clone());
+            }
+            Some(emend_tree::Value::Bool(true)) if rest.contains("__state__/") => {
+                list.extend(rest.rsplit('/').next().map(str::to_string));
+            }
+            _ => {}
+        }
+    }
+    lists.into_iter().collect()
+}
+
+fn persistent_unlocks(path: &Path) -> Vec<(String, BTreeSet<String>)> {
+    let Some(doc) = fs::read(path).ok().and_then(|b| emend_formats::open(path, &b).ok()) else { return Vec::new() };
+    let nodes = doc.tree().variables();
+    unlock_lists(nodes.iter().map(|n| (n.path.as_str(), n.value.as_ref())))
+}
+
+fn gallery_records(g: &renpy_gallery::Galleries, persistent: Option<&Path>) -> Vec<GalleryRecords> {
+    let lists = persistent.map(persistent_unlocks).unwrap_or_default();
+    g.record_keys()
+        .into_iter()
+        .map(|(class, keys)| {
+            // The list for a class is named after it, or holds some of its keys.
+            let name = class.to_lowercase();
+            let mine: Vec<_> =
+                lists.iter().filter(|(f, l)| f.contains(&name) || keys.iter().any(|k| l.contains(k))).collect();
+            let locked = (!mine.is_empty())
+                .then(|| keys.iter().filter(|k| !mine.iter().any(|(_, l)| l.contains(*k))).cloned().collect());
+            GalleryRecords { class: class.to_string(), total: keys.len(), locked }
+        })
+        .collect()
 }
 
 /// What the game locks in its galleries, checked against the open save or
@@ -1152,7 +1209,9 @@ async fn gallery(state: State<'_, AppState>, save_dir: PathBuf, session: Option<
             atoms: parse_lock(cond).iter().map(check).collect(),
         })
         .collect();
+    let persistent = Some(save_dir.join("persistent")).filter(|p| p.is_file());
     Ok(GalleryOut {
+        records: gallery_records(g, persistent.as_deref()),
         installed: renpy_gallery::installed(&game_dir),
         game_dir: Some(game_dir),
         galleries: g.galleries,
@@ -1160,19 +1219,19 @@ async fn gallery(state: State<'_, AppState>, save_dir: PathBuf, session: Option<
         replays: g.replays,
         screens: g.screens.iter().cloned().collect(),
         locks,
-        persistent: Some(save_dir.join("persistent")).filter(|p| p.is_file()),
+        persistent,
     })
 }
 
 /// Adds or removes the gallery mod in the game folder.
 #[tauri::command]
-fn gallery_set(state: State<'_, AppState>, save_dir: PathBuf, on: bool) -> CmdResult<()> {
+async fn gallery_set(state: State<'_, AppState>, save_dir: PathBuf, on: bool) -> CmdResult<()> {
     let game_dir = game_dir_for(&state, &save_dir).ok_or("the game folder is not known")?;
-    if on {
-        renpy_gallery::install(&game_dir).map_err(err)
-    } else {
-        renpy_gallery::remove(&game_dir).map_err(err)
+    if !on {
+        return renpy_gallery::remove(&game_dir).map_err(err);
     }
+    let script = script_for(&state, &game_dir, false).await?;
+    renpy_gallery::install(&game_dir, &script.galleries).map_err(err)
 }
 
 #[derive(Serialize)]
@@ -1593,6 +1652,21 @@ mod tests {
         assert!(cfg.labels.is_empty());
         // A config written before labels existed still loads.
         assert!(serde_json::from_str::<Config>("{}").unwrap().labels.is_empty());
+    }
+
+    #[test]
+    fn unlock_lists_read_both_lists_and_saved_sets() {
+        use emend_tree::Value::{Bool, Str};
+        let rows = [
+            ("persistent/rec_all_unlocked/__state__/0/beach", Some(Bool(true))),
+            ("persistent/rec_all_unlocked/__state__/0/pool", Some(Bool(false))),
+            ("persistent/_changed/rec_all_unlocked", None),
+            ("persistent/music_unlocked/0", Some(Str("theme".into()))),
+            ("persistent/gold", Some(Bool(true))),
+        ];
+        let lists = unlock_lists(rows.iter().map(|(p, v)| (*p, v.as_ref())));
+        let lists: Vec<_> = lists.iter().map(|(f, l)| (f.as_str(), l.iter().map(String::as_str).collect::<Vec<_>>())).collect();
+        assert_eq!(lists, [("music_unlocked", vec!["theme"]), ("rec_all_unlocked", vec!["beach"])]);
     }
 
     #[test]

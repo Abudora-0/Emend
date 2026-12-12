@@ -71,12 +71,12 @@ impl Script {
         files.retain(|p| !p.file_name().is_some_and(|n| n.to_string_lossy().starts_with(crate::renpy_rescue::PREFIX)));
         let mut s = Script::default();
         let loose = files.iter().filter(|p| ext(p) != "rpa").count();
-        let sources: HashSet<PathBuf> = files.iter().filter(|p| ext(p) == "rpy").map(|p| p.with_extension("")).collect();
+        let sources: HashSet<PathBuf> = files.iter().filter(|p| is_source(&ext(p))).cloned().collect();
         let engine = game.parent().map(|r| r.join("renpy"));
         // A loose compiled script replaces the file of the same path in an archive.
         let compiled: HashMap<String, &PathBuf> = files
             .iter()
-            .filter(|p| ext(p) == "rpyc")
+            .filter(|p| is_compiled(&ext(p)))
             .filter_map(|p| Some((p.strip_prefix(&game).ok()?.to_string_lossy().replace(MAIN_SEPARATOR, "/"), p)))
             .collect();
         let indexes: Vec<(&PathBuf, Vec<RpaEntry>)> = files
@@ -98,7 +98,7 @@ impl Script {
             .collect();
         for (name, p) in compiled.iter().filter(|(_, p)| overriding.contains(*p)) {
             // The source has to go with it, or the game compiles it again.
-            if sources.contains(&p.with_extension("")) {
+            if sources.contains(&source_of(p)) {
                 s.overrides.push(name.trim_end_matches('c').to_string());
             }
             s.overrides.push(name.clone());
@@ -109,7 +109,7 @@ impl Script {
         for p in &files {
             s.in_engine = engine.as_ref().is_some_and(|e| p.starts_with(e));
             match ext(p).as_str() {
-                "rpy" => match fs::read_to_string(p) {
+                "rpy" | "rpym" => match fs::read_to_string(p) {
                     Ok(t) => {
                         let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
                         let handled = s.load_handler;
@@ -121,8 +121,8 @@ impl Script {
                     }
                     Err(_) => s.unreadable += 1,
                 },
-                "rpyc" => {
-                    let has_source = sources.contains(&p.with_extension(""));
+                "rpyc" | "rpymc" => {
+                    let has_source = sources.contains(&source_of(p));
                     match fs::read(p) {
                         Ok(b) if overriding.contains(p) => {
                             let kept = std::mem::take(&mut s.nodes);
@@ -155,22 +155,20 @@ impl Script {
             self.unreadable += 1;
             return;
         };
-        let sources: HashSet<&str> = entries.iter().filter_map(|e| e.name.strip_suffix(".rpy")).collect();
+        let sources: HashSet<&str> =
+            entries.iter().map(|e| e.name.as_str()).filter(|n| is_source(&ext(Path::new(n)))).collect();
         for e in entries {
-            let kind = if e.name.ends_with(".rpyc") {
-                "rpyc"
-            } else if e.name.ends_with(".rpy") {
-                "rpy"
-            } else {
+            let kind = ext(Path::new(&e.name));
+            if !is_source(&kind) && !is_compiled(&kind) {
                 continue;
-            };
+            }
             let mut buf = vec![0; e.len as usize];
             if e.len > MAX_FILE || f.seek(SeekFrom::Start(e.offset)).is_err() || f.read_exact(&mut buf).is_err() {
                 self.unreadable += 1;
                 continue;
             }
             self.files += 1;
-            if kind == "rpy" {
+            if is_source(&kind) {
                 self.add_source(&String::from_utf8_lossy(&buf));
             } else if loose.contains_key(&e.name) {
                 // The game never runs this one, but would if the loose file went.
@@ -178,7 +176,7 @@ impl Script {
                 hidden.add_compiled(&buf, true);
                 self.archive_nodes.extend(hidden.nodes);
             } else {
-                let has_source = sources.contains(e.name.trim_end_matches(".rpyc"));
+                let has_source = sources.contains(e.name.trim_end_matches('c'));
                 self.add_compiled(&buf, has_source);
             }
         }
@@ -371,6 +369,20 @@ fn ext(p: &Path) -> String {
     p.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
+/// `.rpym` files are modules a game loads itself, with `renpy.load_module`.
+fn is_source(ext: &str) -> bool {
+    matches!(ext, "rpy" | "rpym")
+}
+
+fn is_compiled(ext: &str) -> bool {
+    matches!(ext, "rpyc" | "rpymc")
+}
+
+/// Where the source of a compiled script would be.
+fn source_of(p: &Path) -> PathBuf {
+    p.with_extension(ext(p).trim_end_matches('c'))
+}
+
 fn walk(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
     if depth > 8 {
         return;
@@ -383,7 +395,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>, depth: usize) {
             if name != "saves" && name != "cache" {
                 walk(&p, out, depth + 1);
             }
-        } else if matches!(ext(&p).as_str(), "rpy" | "rpyc" | "rpa")
+        } else if (is_source(&ext(&p)) || is_compiled(&ext(&p)) || ext(&p) == "rpa")
             && e.metadata().is_ok_and(|m| m.len() <= if ext(&p) == "rpa" { u64::MAX } else { MAX_FILE })
         {
             out.push(p);

@@ -57,6 +57,13 @@
       : [],
   );
 
+  function recordText(r: GalleryOut["records"][number]) {
+    if (!r.locked) return `${r.total} in the script. Emend cannot tell which are unlocked.`;
+    const open = `${r.total - r.locked.length} of ${r.total} unlocked now.`;
+    const more = r.locked.length > 12 ? ` and ${r.locked.length - 12} more` : "";
+    return r.locked.length ? `${open} Locked: ${r.locked.slice(0, 12).join(", ")}${more}.` : open;
+  }
+
   const stageable = (lock: GalleryLock) =>
     lock.atoms.filter(
       (a) => (a.state === "short" || a.state === "unset") && a.to !== null && app.doc?.variables.some((v) => v.path === a.path && v.editable),
@@ -89,14 +96,19 @@
       <span class="tag unsure">Untested</span>
     </div>
     <p>
-      Adds one script to the game. The engine's galleries, music rooms and replay buttons open, and gallery screens treat every
-      scene, picture and track as seen. The story still gets the true answer, nothing is written to your saves or persistent
-      data, and removing the script locks things again. A replay of a scene you have not reached can use names that are not set
-      yet.
+      Adds one script to the game. The engine's galleries, music rooms and replay buttons open, gallery screens treat every
+      scene, picture and track as seen, and so do the game's own unlock records there, except trophies and achievements. The
+      story still gets the true answer, Emend writes nothing to your saves or persistent data, and removing the script locks
+      things again. A replay of a scene you have not reached can use names that are not set yet.
     </p>
     <p class="hint">
-      {found.length ? `Found ${found.join(", ")}.` : "Emend found no gallery in this game's script, so the script may change nothing."}
+      {found.length || out.records.length
+        ? found.length ? `Found ${found.join(", ")}.` : "Found the game's own unlock records."
+        : "Emend found no gallery in this game's script, so the script may change nothing."}
     </p>
+    {#each out.records as r (r.class)}
+      <p class="hint"><span class="code">{r.class}</span> {recordText(r)}</p>
+    {/each}
     <div class="act">
       <button class="btn small" class:primary={!out.installed} onclick={() => set(!out!.installed)} disabled={busy}>
         {busy ? "Working..." : out.installed ? "Remove from game" : "Add to game"}

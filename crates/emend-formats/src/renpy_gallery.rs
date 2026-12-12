@@ -6,13 +6,17 @@ use crate::renpy_fix::{attrs, first_str, str_of};
 use crate::renpy_rescue::{is_ours, remove_ours, write_ours};
 use crate::Result;
 use emend_tree::Value;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::Path;
 
 const FILE: &str = "zz_emend_gallery.rpy";
 
 /// A screen whose name has one of these words shows a gallery.
 const WORDS: &[&str] = &["gallery", "replay", "album", "memories", "memory", "recollection", "cg", "extras"];
+
+/// Record classes with these in their name are rewards. Unlocking one can grant
+/// an achievement, so they stay as they are.
+const REWARDS: &[&str] = &["trophy", "achievement", "medal"];
 
 /// Variables with these in their name track the screen, not the player.
 const SCREEN_STATE: &[&str] = &["page", "mode", "tab", "hover", "select", "show", "preview", "current", "index", "error", "debug"];
@@ -38,6 +42,19 @@ pub struct Galleries {
     /// Conditions a gallery locks something behind, as `(screen, source)`.
     /// The screen is empty for a `Gallery` condition.
     pub conditions: BTreeSet<(String, String)>,
+    /// Classes of the game's own that define an `unlocked` property.
+    unlocked_in: BTreeSet<String>,
+    /// Each class of the game and the class it extends.
+    bases: BTreeMap<String, String>,
+    /// First arguments of constructor calls, by class name.
+    keys: BTreeMap<String, BTreeSet<String>>,
+    /// Screens that read `.unlocked`, and screens that start replays.
+    testing: BTreeSet<String>,
+    replaying: BTreeSet<String>,
+}
+
+fn identifier(text: &str) -> &str {
+    &text[..text.find(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap_or(text.len())]
 }
 
 /// The string literal that starts `text`.
@@ -79,7 +96,84 @@ impl Galleries {
             .collect()
     }
 
+    /// The classes whose `unlocked` the mod answers, directly or by inheritance.
+    pub fn records(&self) -> BTreeSet<&str> {
+        let mut out: BTreeSet<&str> = self.unlocked_in.iter().map(String::as_str).collect();
+        loop {
+            let more: Vec<&str> = self
+                .bases
+                .iter()
+                .filter(|(c, b)| out.contains(b.as_str()) && !out.contains(c.as_str()))
+                .map(|(c, _)| c.as_str())
+                .collect();
+            if more.is_empty() {
+                return out;
+            }
+            out.extend(more);
+        }
+    }
+
+    fn is_reward(&self, class: &str) -> bool {
+        // Bounded, in case a script names two classes as each other's base.
+        std::iter::successors(Some(class), |c| self.bases.get(*c).map(String::as_str)).take(16).any(|c| {
+            let c = c.to_lowercase();
+            REWARDS.iter().any(|w| c.contains(w))
+        })
+    }
+
+    /// Each record class the mod opens, with what the script makes of it.
+    pub fn record_keys(&self) -> Vec<(&str, &BTreeSet<String>)> {
+        self.records().into_iter().filter(|c| !self.is_reward(c)).filter_map(|c| Some((c, self.keys.get(c)?))).collect()
+    }
+
+    /// Gallery screens that their names do not give away.
+    fn record_screens(&self) -> Vec<&str> {
+        self.testing
+            .intersection(&self.replaying)
+            .map(String::as_str)
+            .filter(|n| !is_gallery_screen(n) && identifier(n) == *n)
+            .collect()
+    }
+
+    fn read_classes(&mut self, text: &str) {
+        let mut class: Option<(String, usize)> = None;
+        let mut decorated = false;
+        for line in text.lines() {
+            let t = line.trim_start();
+            if t.is_empty() || t.starts_with('#') {
+                continue;
+            }
+            let indent = line.len() - t.len();
+            if class.as_ref().is_some_and(|(_, at)| indent <= *at) {
+                class = None;
+            }
+            if let Some(rest) = t.strip_prefix("class ") {
+                let name = identifier(rest);
+                if let Some(base) = rest[name.len()..].trim_start().strip_prefix('(') {
+                    let base = base.split([',', ')']).next().unwrap_or("").trim().rsplit('.').next().unwrap_or("");
+                    if !base.is_empty() && base != "object" {
+                        self.bases.insert(name.to_string(), base.to_string());
+                    }
+                }
+                class = Some((name.to_string(), indent));
+            } else if let Some((name, _)) = &class {
+                if decorated && t.starts_with("def unlocked(") || t.starts_with("unlocked = property(") {
+                    self.unlocked_in.insert(name.clone());
+                }
+            }
+            decorated = t == "@property";
+        }
+    }
+
     fn read_calls(&mut self, line: &str) {
+        for (at, _) in line.match_indices('(') {
+            let name = line[..at].rsplit(|c: char| !(c.is_alphanumeric() || c == '_')).next().unwrap_or("");
+            if name.starts_with(char::is_uppercase) {
+                if let Some(key) = literal(&line[at + 1..]) {
+                    self.keys.entry(name.to_string()).or_default().insert(key);
+                }
+            }
+        }
         self.galleries += calls(line, "Gallery(").count();
         self.music_rooms += calls(line, "MusicRoom(").count();
         self.replays += calls(line, "Replay(").count();
@@ -91,22 +185,29 @@ impl Galleries {
     }
 
     pub(crate) fn read_source(&mut self, text: &str) {
+        self.read_classes(text);
         let mut screen: Option<String> = None;
         for line in text.lines() {
             let t = line.trim();
             if t.is_empty() || t.starts_with('#') {
                 continue;
             }
+            self.read_calls(t);
             if !line.starts_with([' ', '\t']) {
-                screen = t.strip_prefix("screen ").and_then(|rest| {
-                    let name: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
-                    is_gallery_screen(&name).then_some(name)
-                });
-                self.screens.extend(screen.clone());
+                screen = t.strip_prefix("screen ").map(|rest| identifier(rest).to_string());
+                self.screens.extend(screen.clone().filter(|n| is_gallery_screen(n)));
                 continue;
             }
-            self.read_calls(t);
             let Some(screen) = &screen else { continue };
+            if t.contains(".unlocked") {
+                self.testing.insert(screen.clone());
+            }
+            if calls(t, "Replay(").next().is_some() {
+                self.replaying.insert(screen.clone());
+            }
+            if !is_gallery_screen(screen) {
+                continue;
+            }
             let cond = ["if ", "elif ", "showif "].iter().find_map(|k| t.strip_prefix(k)).and_then(|c| c.strip_suffix(':'));
             if let Some(c) = cond {
                 self.conditions.insert((screen.clone(), c.trim().to_string()));
@@ -118,21 +219,29 @@ impl Galleries {
     pub(crate) fn read_compiled(&mut self, p: &Pickle) {
         for (id, obj) in p.objs.iter().enumerate() {
             match obj {
-                PObj::Scalar { value: Value::Str(s), .. } => s.lines().for_each(|l| self.read_calls(l)),
+                PObj::Scalar { value: Value::Str(s), .. } => {
+                    if s.contains("class ") {
+                        self.read_classes(s);
+                    }
+                    s.lines().for_each(|l| self.read_calls(l));
+                }
                 PObj::Inst { class, .. } if class.ends_with(".SLScreen") => {
                     let a = attrs(p, id);
-                    let Some(name) = a.get("name").and_then(|&v| str_of(p, v)).filter(|n| is_gallery_screen(n)) else { continue };
+                    let Some(name) = a.get("name").and_then(|&v| str_of(p, v)) else { continue };
                     let name = name.to_string();
-                    self.read_conditions(p, id, &name);
-                    self.screens.insert(name);
+                    self.read_screen(p, id, &name);
+                    if is_gallery_screen(&name) {
+                        self.screens.insert(name);
+                    }
                 }
                 _ => {}
             }
         }
     }
 
-    /// The conditions of every `if` under a compiled screen.
-    fn read_conditions(&mut self, p: &Pickle, root: Id, screen: &str) {
+    /// What a compiled screen tests and starts.
+    fn read_screen(&mut self, p: &Pickle, root: Id, screen: &str) {
+        let gallery = is_gallery_screen(screen);
         let mut seen = HashSet::new();
         let mut stack = vec![root];
         while let Some(id) = stack.pop() {
@@ -140,10 +249,20 @@ impl Galleries {
                 continue;
             }
             match &p.objs[id] {
+                PObj::Scalar { value: Value::Str(s), .. } => {
+                    if s.contains(".unlocked") {
+                        self.testing.insert(screen.to_string());
+                    }
+                    if calls(s, "Replay(").next().is_some() {
+                        self.replaying.insert(screen.to_string());
+                    }
+                }
                 PObj::Tuple(t) | PObj::List(t) => stack.extend(t),
-                PObj::Inst { class, .. } => {
+                PObj::Dict(pairs) => stack.extend(pairs.iter().map(|&(_, v)| v)),
+                PObj::Inst { class, args, .. } => {
+                    stack.extend(args.iter());
                     let a = attrs(p, id);
-                    if class.ends_with(".SLIf") || class.ends_with(".SLShowIf") {
+                    if gallery && (class.ends_with(".SLIf") || class.ends_with(".SLShowIf")) {
                         if let Some(PObj::List(entries)) = a.get("entries").map(|&e| &p.objs[e]) {
                             for &entry in entries {
                                 let PObj::Tuple(pair) = &p.objs[entry] else { continue };
@@ -165,14 +284,54 @@ impl Galleries {
 /// Runs only while a gallery screen is being drawn or an engine gallery is
 /// asked, and writes nothing, so story checks and saves behave as before.
 const BODY: &str = r##"
+    import inspect
+
+    # Set while the game records its own progress, which must see the truth.
+    writing = [0]
+
     def in_gallery():
         if renpy.store._in_replay:
             return False
         screen = renpy.current_screen()
         if screen is None:
             return False
-        name = screen.screen_name[0].lower()
+        name = screen.screen_name[0]
+        if name in SCREENS:
+            return True
+        name = name.lower()
         return "gallery" in name or any(word in WORDS for word in name.split("_"))
+
+    def _reward(item):
+        names = [cls.__name__.lower() for cls in inspect.getmro(item.__class__)]
+        return any(word in name for name in names for word in REWARDS)
+
+    # A game's own record of what is unlocked, as an `unlocked` property.
+    def open_record(cls):
+        old = cls.__dict__.get("unlocked")
+        if not isinstance(old, property) or str(cls.__module__).startswith("renpy") or getattr(old.fget, "zz_emend", False):
+            return
+
+        def get(item):
+            if not writing[0] and in_gallery() and not _reward(item):
+                return True
+            return old.fget(item)
+
+        def put(item, value):
+            writing[0] += 1
+            try:
+                old.fset(item, value)
+            finally:
+                writing[0] -= 1
+
+        get.zz_emend = True
+        cls.unlocked = property(get, old.fset and put, old.fdel)
+
+    def open_records():
+        for store in list(renpy.python.store_dicts.values()):
+            for value in list(store.values()):
+                if inspect.isclass(value):
+                    for cls in inspect.getmro(value):
+                        open_record(cls)
 
     def _unlocking(original):
         def seen(*args, **kwargs):
@@ -197,19 +356,27 @@ init 999 python:
         Replay.get_sensitive = lambda self: True
 
     zz_emend_open_galleries()
+    zz_emend_gallery.open_records()
 "##;
 
-pub fn script() -> String {
-    let words: Vec<String> = WORDS.iter().map(|w| format!("\"{w}\"")).collect();
+/// A Python tuple of strings, escaped so that nothing from a game can end one.
+fn tuple(items: &[&str]) -> String {
+    let items: String = items.iter().map(|&i| format!("{}, ", serde_json::Value::from(i))).collect();
+    format!("({})", items.trim_end_matches(' '))
+}
+
+pub fn script(g: &Galleries) -> String {
     format!(
         "# Added by Emend. Opens the game's galleries. To undo, delete this file and its .rpyc.\n\n\
-         init 999 python in zz_emend_gallery:\n\n    WORDS = ({})\n{BODY}",
-        words.join(", ")
+         init 999 python in zz_emend_gallery:\n\n    WORDS = {}\n    REWARDS = {}\n    SCREENS = {}\n{BODY}",
+        tuple(WORDS),
+        tuple(REWARDS),
+        tuple(&g.record_screens())
     )
 }
 
-pub fn install(game_dir: &Path) -> Result<()> {
-    write_ours(&game_dir.join("game").join(FILE), &script())
+pub fn install(game_dir: &Path, g: &Galleries) -> Result<()> {
+    write_ours(&game_dir.join("game").join(FILE), &script(g))
 }
 
 pub fn remove(game_dir: &Path) -> Result<()> {
@@ -236,6 +403,31 @@ mod tests {
         assert_eq!(g.screens.iter().collect::<Vec<_>>(), ["cg_page"]);
         let conditions: Vec<_> = g.conditions.iter().map(|(s, c)| (s.as_str(), c.as_str())).collect();
         assert_eq!(conditions, [("", "persistent.won"), ("cg_page", "met_ann and day > 3")]);
+    }
+
+    #[test]
+    fn finds_galleries_built_on_record_classes() {
+        let mut g = Galleries::default();
+        g.read_source(concat!(
+            "init python:\n",
+            "    class Record(object):\n",
+            "        @property\n",
+            "        def unlocked(self):\n",
+            "            return self.key in persistent.done\n",
+            "    class Scene(Record):\n        pass\n",
+            "    class Trophy(Record):\n        pass\n",
+            "    class Quest(object):\n        def unlocked(self):\n            return True\n",
+            "define a = Scene(\"beach\")\n",
+            "define b = Scene('pool', 2)\n",
+            "define t = Trophy(\"first\")\n",
+            "screen memories_hub():\n    null\n",
+            "screen scene_list():\n    if a.unlocked:\n        textbutton \"x\" action a.Replay()\n",
+            "screen hud():\n    if a.unlocked:\n        text \"y\"\n",
+        ));
+        assert_eq!(g.records().into_iter().collect::<Vec<_>>(), ["Record", "Scene", "Trophy"]);
+        let keys: Vec<_> = g.record_keys().into_iter().map(|(c, k)| (c, k.iter().cloned().collect::<Vec<_>>())).collect();
+        assert_eq!(keys, [("Scene", vec!["beach".to_string(), "pool".into()])]);
+        assert!(script(&g).contains("SCREENS = (\"scene_list\",)"));
     }
 
     #[test]
