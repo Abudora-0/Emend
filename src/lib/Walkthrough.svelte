@@ -81,8 +81,12 @@
     </div>
     <p>
       Adds one script to the game. While a menu is up, a short note beside each choice says what it changes, such as
-      <span class="code">Mika affection +1</span>. A button at the top right of the menu turns the notes off. Choices that
-      only branch, call another scene or run custom code get no note.
+      <span class="code">Mika affection +1</span>, whether it opens or closes a route, which replay scene it leads to and
+      how far the story splits. Choices that run custom code may get no note.
+    </p>
+    <p>
+      In the game, a Mods button opens a menu to change values, open every route, play replay scenes and rename your
+      character. A second button turns the notes off.
     </p>
     <p>
       The game reads its own script as you play, so an update needs no new copy. Removing it takes the one file out again,

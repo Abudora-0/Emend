@@ -113,7 +113,7 @@ const MONEY: &[&str] = &[
     "funds", "wallet", "currency", "gems", "silver", "savings", "debt", "bank", "wealth", "bucks",
 ];
 const HEARTS: &[&str] = &[
-    "aff", "affection", "love", "trust", "rel", "relation", "relationship", "friendship", "bond", "romance",
+    "aff", "affection", "love", "trust", "respect", "rel", "relation", "relationship", "friendship", "bond", "romance",
     "heart", "hearts", "lust", "intimacy", "approval", "favor", "favour", "attraction", "desire", "like",
     "likes", "lp", "rp", "corruption", "submission", "obedience",
 ];
@@ -392,6 +392,19 @@ const SPELLED: &[(&str, &str)] = &[
     ("dom", "dominance"), ("rep", "reputation"), ("str", "strength"), ("int", "intelligence"), ("cha", "charisma"),
 ];
 
+/// Words that only group a character's values.
+const CONTAINERS: &[&str] = &["values", "value", "stats", "stat", "data", "info", "vars"];
+/// Words that make `mik_crushed` about someone's route.
+const ROUTES: &[&str] = &["romance", "route", "crushed", "rejected", "dumped", "confessed"];
+/// Words that mark a variable as choosing a picture.
+const ART: &[&str] = &["img", "pose", "sprite", "anim", "variant"];
+/// Keys a game uses to look its own text and pictures up.
+const INTERNAL: &[&str] = &["data_key", "text_key", "image_key"];
+/// Words for a gallery entry.
+const SCENES: &[&str] = &["scene", "gallery", "replay", "cg", "memory", "event"];
+/// Words that start a sentence-like flag, as in `told_mika`.
+const ACTIONS: &[&str] = &["told", "met", "saw", "got", "gave", "took", "kept", "left", "has", "is", "did", "was", "knows", "kiss", "ask", "tell"];
+
 /// A variable name as a player would say it, such as "Mika affection" for
 /// `aff_mika`. `characters` are the game's `(variable, shown name)` pairs.
 /// Empty when a profile rule marks the variable as noise.
@@ -402,25 +415,66 @@ pub fn readable_name(var: &str, characters: &[(String, String)], rules: &[Rule])
     if lens == Some(Lens::Noise) {
         return String::new();
     }
+    // A player cannot act on which picture or pose was picked, and a gallery
+    // unlock is told as the scene it opens.
+    let unlock = matches!(last, "locked" | "unlocked")
+        && tokens(&var.replace('.', "_")).iter().any(|w| SCENES.contains(&w.as_str()));
+    let internal = INTERNAL.iter().any(|end| last.ends_with(end));
+    if unlock || internal || tokens(last).iter().any(|w| ART.contains(&w.as_str())) {
+        return String::new();
+    }
+    // A name with `[...]` in it is filled in while playing.
+    // (first name, the game's variable for them, name as shown).
+    let cast: Vec<(String, String, &str)> = characters
+        .iter()
+        .filter_map(|(key, name)| {
+            let first = name.split_whitespace().next()?.to_lowercase();
+            (first.len() >= 2 && !name.contains('[')).then(|| (first, key.to_lowercase(), name.as_str()))
+        })
+        .collect();
+    let named = |w: &str| cast.iter().find(|(first, key, _)| w == first || w == key).map(|c| c.2);
+    // The first name of the one character a short form can stand for.
+    let only_match = |short: &str| {
+        let mut matches: Vec<&str> = cast.iter().filter(|c| c.0.starts_with(short)).map(|c| c.0.as_str()).collect();
+        matches.dedup();
+        match matches.as_slice() {
+            [only] => Some(only.to_string()),
+            _ => None,
+        }
+    };
     // `mika.love` needs its owner to make sense.
     let mut words = tokens(&var.replace('.', "_"));
-    let mut who = None;
-    for (key, name) in characters {
-        let first = name.split_whitespace().next().unwrap_or("").to_lowercase();
-        // A name with `[...]` in it is filled in while playing.
-        if first.len() < 2 || name.contains('[') {
-            continue;
+    if let Some((owner, attr)) = var.rsplit_once('.') {
+        let mut who: Vec<String> = tokens(&owner.replace('.', "_"));
+        // `mik_stats.love` is Mika's, however the game shortens the name.
+        who.retain(|w| !CONTAINERS.contains(&w.as_str()));
+        if let [short] = who.as_slice() {
+            if short.len() >= 2 && named(short).is_none() {
+                if let Some(first) = only_match(short) {
+                    who = vec![first];
+                }
+            }
         }
-        let key = key.to_lowercase();
-        if let Some(i) = words.iter().position(|w| *w == first || *w == key) {
-            words.remove(i);
-            who = Some(name.clone());
-            break;
+        if !who.is_empty() {
+            words = who;
+            words.extend(tokens(attr));
         }
     }
+    // `mik_crushed` is Mika's too.
+    if let [short, state] = words.as_slice() {
+        if short.len() >= 3 && named(short).is_none() && ROUTES.contains(&state.as_str()) {
+            if let Some(first) = only_match(short) {
+                words[0] = first;
+            }
+        }
+    }
+    // `aff_mika` reads as "Mika affection", but `told_mika` must keep its order.
+    let action = words.first().is_some_and(|w| w.ends_with("ed") || ACTIONS.contains(&w.as_str()));
+    let lead = words.iter().position(|w| named(w).is_some()).filter(|&i| i == 0 || (words.len() <= 3 && !action));
+    let who = lead.and_then(|i| named(&words.remove(i)));
     let rest = words
         .iter()
-        .map(|w| SPELLED.iter().find(|(short, _)| short == w).map_or(w.as_str(), |(_, long)| long))
+        .map(|w| named(w).unwrap_or_else(|| SPELLED.iter().find(|(short, _)| short == w).map_or(w.as_str(), |(_, long)| long)))
         .collect::<Vec<_>>()
         .join(" ");
     let rest = match (rest.is_empty(), lens) {
@@ -429,7 +483,7 @@ pub fn readable_name(var: &str, characters: &[(String, String)], rules: &[Rule])
         _ => rest,
     };
     match who {
-        Some(who) if rest.is_empty() => who,
+        Some(who) if rest.is_empty() => who.to_string(),
         Some(who) => format!("{who} {rest}"),
         None => {
             let mut c = rest.chars();
@@ -548,5 +602,13 @@ mod tests {
         assert_eq!(name("mika.love"), "Mika love");
         assert_eq!(name("mc_courage"), "Mc courage");
         assert_eq!(name("v_204"), "");
+        assert_eq!(name("mik_values.trust"), "Mika trust");
+        assert_eq!(name("told_mika_about_rent"), "Told Mika about rent");
+        assert_eq!(name("asked_mika"), "Asked Mika");
+        assert_eq!(name("mika_rom_img_variant"), "");
+        assert_eq!(name("mik_crushed"), "Mika crushed");
+        assert_eq!(name("beach_scene.locked"), "");
+        assert_eq!(name("door.locked"), "Door locked");
+        assert_eq!(name("mika_data.data_key"), "");
     }
 }

@@ -4,9 +4,10 @@
 
 use crate::pickle::{Id, PObj, Pickle};
 use crate::renpy_fix::{attrs, first_str, str_of};
+use crate::renpy_helpers::{self, Helper, Library, Param};
 use emend_tree::Value;
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// A value a script assigns or compares against.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -153,19 +154,22 @@ pub fn status(atom: &Atom, have: Option<&Val>) -> Status {
 
 // ---- reading statements ----
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Stmt {
     Label(String),
     Menu { label: String, choices: Vec<ChoiceS> },
     If { label: String, branches: Vec<(Option<String>, Vec<Stmt>)> },
     Jump(String),
-    Call(String),
+    /// A label and the arguments it is called with.
+    Call(String, String),
     Return,
     Effect(Vec<Effect>),
+    /// A method call, which may stand for assignments.
+    Code(String),
     Random,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct ChoiceS {
     text: String,
     cond: Option<String>,
@@ -234,6 +238,13 @@ fn number(s: &str) -> Option<f64> {
     s.trim().parse::<f64>().ok().filter(|n| n.is_finite())
 }
 
+/// A dotted name ending in capitals, such as `Genre.SCIFI`.
+fn enum_member(s: &str) -> bool {
+    s.rsplit_once('.').is_some_and(|(owner, member)| {
+        ident(owner).is_some() && member.len() > 1 && member.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+    })
+}
+
 /// `x += 1`, `x -= 2`, `x = 5`, `x = True`, `x = x + 1`.
 fn effect(stmt: &str) -> Option<Effect> {
     let s = stmt.trim();
@@ -252,6 +263,7 @@ fn effect(stmt: &str) -> Option<Effect> {
         "True" => Val::Bool(true),
         "False" => Val::Bool(false),
         _ if quoted_text(r).is_some_and(|(_, rest)| rest.is_empty()) => Val::Str(quoted_text(r).unwrap().0),
+        _ if enum_member(r) => Val::Str(r.to_string()),
         _ => {
             if let Some(n) = number(r) {
                 Val::Num(n)
@@ -355,6 +367,55 @@ struct Parser {
     pos: usize,
     label: String,
     custom_menus: usize,
+    library: Library,
+}
+
+/// Statements that only change what is on screen or heard.
+const PASSIVE: &[&str] = &["show", "hide", "scene", "with", "play", "stop", "queue", "pause", "voice", "window", "nvl"];
+
+fn first_word(text: &str) -> &str {
+    text.split([' ', ':', '(']).next().unwrap_or("")
+}
+
+/// Whether any line sends the story somewhere else.
+fn leaves(lines: &[String]) -> bool {
+    lines.iter().any(|l| l.contains("renpy.jump(") || l.contains("renpy.call("))
+}
+
+/// The Python a label runs, when it goes straight through and returns: some
+/// bookkeeping, or a few lines of dialogue that change nothing.
+fn helper_body(body: &[Line]) -> Option<Vec<String>> {
+    let indent = body.first()?.indent;
+    let mut lines = Vec::new();
+    // Set inside a `python:` or replay guard, or inside an ATL block.
+    let (mut inside_python, mut inside_other) = (false, false);
+    let mut returns = false;
+    for line in body {
+        let t = line.text.as_str();
+        if line.indent > indent {
+            if inside_python {
+                lines.push(t.strip_prefix("$").unwrap_or(t).trim().to_string());
+            } else if !inside_other {
+                return None;
+            }
+            continue;
+        }
+        (inside_python, inside_other) = (false, false);
+        returns = first_word(t) == "return";
+        let say = t.split_once(' ').is_some_and(|(who, rest)| {
+            who.chars().all(|c| c.is_alphanumeric() || c == '_') && rest.starts_with(['"', '\''])
+        });
+        if let Some(code) = t.strip_prefix('$') {
+            lines.push(code.trim().to_string());
+        } else if t == "python:" || t == "if not _in_replay:" || t == "if(not _in_replay):" {
+            inside_python = true;
+        } else if PASSIVE.contains(&first_word(t)) {
+            inside_other = true;
+        } else if !(returns || say || t == "pass" || t.starts_with(['"', '\''])) {
+            return None;
+        }
+    }
+    returns.then_some(lines)
 }
 
 fn keyword<'a>(text: &'a str, word: &str) -> Option<&'a str> {
@@ -396,6 +457,12 @@ impl Parser {
         if let Some(rest) = keyword(t, "label") {
             let name: String = rest.trim().chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '.').collect();
             self.label = name.clone();
+            let end = self.lines[self.pos..].iter().position(|l| l.indent <= indent).map_or(self.lines.len(), |n| self.pos + n);
+            if let Some(lines) = helper_body(&self.lines[self.pos..end]).filter(|l| !leaves(l)) {
+                let inside = rest.trim()[name.len()..].trim().strip_prefix('(').and_then(|r| r.strip_suffix(')'));
+                let params = renpy_helpers::params(inside.unwrap_or(""));
+                self.library.helpers.insert(name.clone(), Helper { params, lines });
+            }
             out.push(Stmt::Label(name));
             // A label's lines run on into the statements after it.
             if let Some(i) = self.body_indent(indent) {
@@ -466,7 +533,9 @@ impl Parser {
             } else {
                 let name: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_' || *c == '.').collect();
                 if !name.is_empty() && name != "expression" {
-                    out.push(Stmt::Call(name));
+                    let args = rest[name.len()..].trim_start();
+                    let args = args.strip_prefix('(').and_then(|a| a.rsplit_once(')')).map_or("", |(a, _)| a);
+                    out.push(Stmt::Call(name, args.to_string()));
                 }
             }
             self.skip_body(indent);
@@ -495,7 +564,7 @@ impl Parser {
         }
         for (call, make) in [("renpy.jump(", true), ("renpy.call(", false)] {
             if let Some((name, _)) = code.split_once(call).and_then(|(_, r)| quoted_text(r)) {
-                out.push(if make { Stmt::Jump(name) } else { Stmt::Call(name) });
+                out.push(if make { Stmt::Jump(name) } else { Stmt::Call(name, String::new()) });
                 return;
             }
         }
@@ -505,6 +574,8 @@ impl Parser {
         let e = effects(code);
         if !e.is_empty() {
             out.push(Stmt::Effect(e));
+        } else if renpy_helpers::method_call(code).is_some() {
+            out.push(Stmt::Code(code.trim().to_string()));
         }
     }
 }
@@ -512,18 +583,103 @@ impl Parser {
 // ---- reading a compiled script ----
 
 /// The statements of one compiled script, for games that ship no source.
-pub struct Tree(Vec<Stmt>, usize);
+pub struct Tree(Vec<Stmt>, usize, Library);
 
 /// Reads the statement tree out of a `.rpyc` pickle, as data.
 pub(crate) fn from_ast(p: &Pickle) -> Tree {
-    let mut parser = Parser { lines: Vec::new(), pos: 0, label: String::new(), custom_menus: 0 };
+    let mut parser = Parser { lines: Vec::new(), pos: 0, label: String::new(), custom_menus: 0, library: Library::default() };
+    for obj in &p.objs {
+        if let PObj::Scalar { value: Value::Str(s), .. } = obj {
+            if s.contains("class ") && s.contains("self.") {
+                parser.library.scan_methods(s);
+            }
+        }
+    }
     let mut out = Vec::new();
     if let PObj::Tuple(parts) = &p.objs[p.root] {
         if let Some(&list) = parts.get(1) {
             ast_block(p, list, &mut parser, &mut out);
         }
     }
-    Tree(out, parser.custom_menus)
+    Tree(out, parser.custom_menus, parser.library)
+}
+
+/// A value of a `Parameter`'s or argument's source, `None` when there is none.
+fn ast_source(p: &Pickle, id: Id) -> Option<String> {
+    match &p.objs[id] {
+        PObj::Global(..) | PObj::None => None,
+        _ => first_str(p, id),
+    }
+}
+
+/// The parameters of a compiled label: pairs in Ren'Py 7, a dict of
+/// `Parameter` objects in Ren'Py 8.
+fn ast_params(p: &Pickle, id: Id) -> Vec<Param> {
+    let Some(&list) = attrs(p, id).get("parameters") else { return Vec::new() };
+    match &p.objs[list] {
+        PObj::List(items) | PObj::Tuple(items) => items
+            .iter()
+            .filter_map(|&i| {
+                let PObj::Tuple(pair) = &p.objs[i] else { return None };
+                Some((str_of(p, *pair.first()?)?.to_string(), pair.get(1).and_then(|&d| ast_source(p, d))))
+            })
+            .collect(),
+        PObj::Dict(pairs) | PObj::Inst { entries: pairs, .. } => pairs
+            .iter()
+            .filter_map(|&(k, v)| Some((str_of(p, k)?.to_string(), attrs(p, v).get("default").and_then(|&d| ast_source(p, d)))))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The arguments of a compiled `call`, written out as they were in the source.
+fn ast_args(p: &Pickle, id: Id) -> String {
+    let Some(PObj::List(items)) = attrs(p, id).get("arguments").map(|&v| &p.objs[v]) else { return String::new() };
+    let args = items.iter().filter_map(|&i| {
+        let PObj::Tuple(pair) = &p.objs[i] else { return None };
+        let value = ast_source(p, *pair.get(1)?)?;
+        Some(match pair.first().and_then(|&n| str_of(p, n)) {
+            Some(name) => format!("{name}={value}"),
+            None => value,
+        })
+    });
+    args.collect::<Vec<_>>().join(", ")
+}
+
+/// [`helper_body`] for the statements of a compiled label.
+fn ast_helper(p: &Pickle, block: Id, lines: &mut Vec<String>) -> bool {
+    let PObj::List(items) = &p.objs[block] else { return false };
+    items.iter().all(|&id| {
+        let PObj::Inst { class, .. } = &p.objs[id] else { return false };
+        let a = attrs(p, id);
+        match class.as_str() {
+            "renpy.ast.Python" => {
+                let source = a.get("code").and_then(|&c| first_str(p, c)).unwrap_or_default();
+                lines.extend(source.lines().map(|l| l.trim().to_string()));
+                true
+            }
+            "renpy.ast.If" => {
+                let Some(PObj::List(entries)) = a.get("entries").map(|&v| &p.objs[v]) else { return false };
+                let [entry] = entries.as_slice() else { return false };
+                let PObj::Tuple(pair) = &p.objs[*entry] else { return false };
+                let guard = pair.first().and_then(|&c| first_str(p, c));
+                guard.is_some_and(|g| g.trim_matches(['(', ')']) == "not _in_replay")
+                    && pair.get(1).is_some_and(|&b| ast_helper(p, b, lines))
+            }
+            "renpy.ast.UserStatement" => {
+                a.get("line").and_then(|&v| str_of(p, v)).is_some_and(|l| PASSIVE.contains(&first_word(l)))
+            }
+            other => ["Return", "Pass", "Say", "TranslateSay", "Translate", "EndTranslate", "Label", "Show", "Hide", "Scene", "With"]
+                .iter()
+                .any(|k| other.strip_prefix("renpy.ast.") == Some(k)),
+        }
+    })
+}
+
+/// Whether a compiled block ends by returning.
+fn ast_returns(p: &Pickle, block: Id) -> bool {
+    let PObj::List(items) = &p.objs[block] else { return false };
+    items.last().is_some_and(|&id| matches!(&p.objs[id], PObj::Inst { class, .. } if class == "renpy.ast.Return"))
 }
 
 fn ast_block(p: &Pickle, list: Id, ps: &mut Parser, out: &mut Vec<Stmt>) {
@@ -555,6 +711,11 @@ fn ast_stmt(p: &Pickle, id: Id, ps: &mut Parser, out: &mut Vec<Stmt>) {
         "renpy.ast.Label" => {
             let Some(name) = text("_name").or_else(|| text("name")) else { return };
             ps.label = name.clone();
+            let mut lines = Vec::new();
+            if a.get("block").is_some_and(|&b| ast_returns(p, b) && ast_helper(p, b, &mut lines)) && !leaves(&lines) {
+                let params = a.get("parameters").map(|&v| ast_params(p, v)).unwrap_or_default();
+                ps.library.helpers.insert(name.clone(), Helper { params, lines });
+            }
             out.push(Stmt::Label(name));
             let body = block(ps, "block");
             out.extend(body);
@@ -594,7 +755,10 @@ fn ast_stmt(p: &Pickle, id: Id, ps: &mut Parser, out: &mut Vec<Stmt>) {
             out.push(Stmt::If { label, branches: vec![(Some("?".into()), body)] });
         }
         "renpy.ast.Jump" if !flag("expression") => out.extend(text("target").map(Stmt::Jump)),
-        "renpy.ast.Call" if !flag("expression") => out.extend(text("label").map(Stmt::Call)),
+        "renpy.ast.Call" if !flag("expression") => {
+            let args = a.get("arguments").map(|&v| ast_args(p, v)).unwrap_or_default();
+            out.extend(text("label").map(|label| Stmt::Call(label, args)));
+        }
         "renpy.ast.Return" => out.push(Stmt::Return),
         "renpy.ast.Python" => {
             if let Some(src) = a.get("code").and_then(|&c| first_str(p, c)) {
@@ -608,6 +772,54 @@ fn ast_stmt(p: &Pickle, id: Id, ps: &mut Parser, out: &mut Vec<Stmt>) {
 }
 
 // ---- the flow graph ----
+
+/// The assignments a line makes, itself or through a setter method.
+fn line_effects(line: &str, library: &Library) -> Vec<Effect> {
+    let direct = effects(line);
+    if direct.is_empty() {
+        library.method_lines(line).iter().filter_map(|l| effect(l)).collect()
+    } else {
+        direct
+    }
+}
+
+/// Puts in place of each helper call and method call what it changes.
+fn expand(stmts: Vec<Stmt>, library: &Library) -> Vec<Stmt> {
+    let mut out = Vec::new();
+    for s in stmts {
+        let found = match s {
+            Stmt::Call(label, args) => match library.helper_lines(&label, &args) {
+                Some(lines) => lines.iter().flat_map(|l| line_effects(l, library)).collect(),
+                None => {
+                    out.push(Stmt::Call(label, args));
+                    continue;
+                }
+            },
+            Stmt::Code(line) => line_effects(&line, library),
+            Stmt::Menu { label, choices } => {
+                let choices = choices.into_iter().map(|c| ChoiceS { body: expand(c.body, library), ..c }).collect();
+                out.push(Stmt::Menu { label, choices });
+                continue;
+            }
+            Stmt::If { label, branches } => {
+                let branches: Vec<_> = branches.into_iter().map(|(c, body)| (c, expand(body, library))).collect();
+                // One that only picks what is said or shown splits nothing.
+                if branches.iter().any(|(_, body)| !body.is_empty()) {
+                    out.push(Stmt::If { label, branches });
+                }
+                continue;
+            }
+            other => {
+                out.push(other);
+                continue;
+            }
+        };
+        if !found.is_empty() {
+            out.push(Stmt::Effect(found));
+        }
+    }
+    out
+}
 
 #[derive(Debug)]
 enum Kind {
@@ -661,15 +873,25 @@ impl Flow {
     pub fn parse(sources: &[String], trees: &[Tree]) -> Flow {
         let mut flow = Flow::default();
         let mut raw = Vec::new();
+        // A helper or method can be in another file than its use, so every file
+        // is read before any of them is built.
+        let mut library = Library::default();
+        let mut files = Vec::new();
         for text in sources {
-            let mut p = Parser { lines: read_lines(text), pos: 0, label: String::new(), custom_menus: 0 };
+            let mut p = Parser { lines: read_lines(text), pos: 0, label: String::new(), custom_menus: 0, library: Library::default() };
             let stmts = p.block(p.lines.first().map_or(0, |l| l.indent));
+            p.library.scan_methods(text);
+            library.merge(&p.library);
             flow.custom_menus += p.custom_menus;
-            flow.build(&stmts, None, &mut raw);
+            files.push(stmts);
         }
-        for Tree(stmts, custom) in trees {
+        for Tree(stmts, custom, more) in trees {
+            library.merge(more);
             flow.custom_menus += custom;
-            flow.build(stmts, None, &mut raw);
+            files.push(stmts.clone());
+        }
+        for stmts in files {
+            flow.build(&expand(stmts, &library), None, &mut raw);
         }
         // Jumps and calls can point at labels in any file.
         for i in 0..flow.nodes.len() {
@@ -727,7 +949,7 @@ impl Flow {
             let Kind::Choice { after, .. } = &choice.kind else { continue };
             let mut found = Vec::new();
             let mut at = choice.succ.first().copied();
-            for _ in 0..60 {
+            for _ in 0..400 {
                 let Some(i) = at.filter(|i| Some(*i) != *after) else { break };
                 match &self.nodes[i].kind {
                     Kind::Effect(e) => found.extend(e.iter().cloned()),
@@ -741,6 +963,19 @@ impl Flow {
             }
         }
         out
+    }
+
+    /// Every variable the story changes, in a choice or anywhere else.
+    pub fn changed(&self) -> BTreeSet<&str> {
+        self.nodes
+            .iter()
+            .filter_map(|n| match &n.kind {
+                Kind::Effect(e) => Some(e),
+                _ => None,
+            })
+            .flatten()
+            .map(|e| e.var.as_str())
+            .collect()
     }
 
     fn add(&mut self, kind: Kind, succ: Vec<usize>, label: &str) -> usize {
@@ -773,9 +1008,11 @@ impl Flow {
                     id
                 }
                 Stmt::Effect(e) => self.add(Kind::Effect(e.clone()), succ, name),
+                // `expand` leaves none behind.
+                Stmt::Code(_) => continue,
                 Stmt::Random => self.add(Kind::Random, succ, name),
                 Stmt::Jump(t) => self.add(Kind::Jump(t.clone()), Vec::new(), name),
-                Stmt::Call(t) => self.add(Kind::Call(t.clone()), succ, name),
+                Stmt::Call(t, _) => self.add(Kind::Call(t.clone()), succ, name),
                 Stmt::Return => self.add(Kind::Return, Vec::new(), name),
                 Stmt::Menu { label, choices } => {
                     let mut ids = Vec::new();
@@ -797,7 +1034,7 @@ impl Flow {
                     let id = self.add(Kind::If, ids, label);
                     for (cond, body) in branches {
                         let target = body.iter().find_map(|b| match b {
-                            Stmt::Jump(t) | Stmt::Call(t) => Some(t.clone()),
+                            Stmt::Jump(t) | Stmt::Call(t, _) => Some(t.clone()),
                             _ => None,
                         });
                         if let (Some(c), Some(t)) = (cond, target) {
@@ -1119,6 +1356,29 @@ label bad_end:
         let found: Vec<Vec<String>> =
             Flow::parse(&[game.to_string()], &[]).choice_effects().iter().map(|c| c.iter().map(|e| e.var.clone()).collect()).collect();
         assert_eq!(found, [["x", "w"]]);
+    }
+
+    #[test]
+    fn choice_effects_go_through_helper_labels_and_methods() {
+        let game = concat!(
+            "init python:\n    class Friend:\n        def aff_chg(self, value):\n            self._affection += value\n",
+            "label Change(who, value=1):\n    if not _in_replay:\n        $ who.aff_chg(value)\n    return\n",
+            "label scene_one:\n    \"Hi.\"\n    return\n",
+            "label start:\n    menu:\n        \"a\":\n            call Change(mika) from _a\n            call Change(ann, -2)\n",
+            "        \"b\":\n            $ mika.aff_chg(3)\n",
+            "        \"c\":\n            call scene_one\n            $ x = 1\n",
+        );
+        let found: Vec<Vec<(String, Op)>> = Flow::parse(&[game.to_string()], &[])
+            .choice_effects()
+            .into_iter()
+            .map(|c| c.into_iter().map(|e| (e.var, e.op)).collect())
+            .collect();
+        let add = |var: &str, by| (var.to_string(), Op::Add { by });
+        // "c" goes on after a call that only speaks and returns.
+        assert_eq!(found.len(), 3);
+        assert!(found.contains(&vec![("x".to_string(), Op::Set { to: Val::Num(1.0) })]));
+        assert!(found.contains(&vec![add("mika.affection", 1.0), add("ann.affection", -2.0)]));
+        assert!(found.contains(&vec![add("mika.affection", 3.0)]));
     }
 
     #[test]

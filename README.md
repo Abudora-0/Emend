@@ -81,7 +81,16 @@ events are reported but not followed.
 
 ### Walkthrough (experimental, Ren'Py)
 
-The Mods tab can add one script, `game/zz_emend_walkthrough.rpy`, that writes a short note beside each choice in the game, such as `Mika affection +1`. The game reads its own script while you play, so an update needs no new copy. The note covers what a choice does before the story branches again, and a choice that only runs custom code gets none. Captions, choice screens and what a choice does are left as they are, and the notes can be switched off from the menu. Variable names are turned into readable ones from the game's characters and your profile rules, and you can correct any of them once. Removing the script puts the game back, and saves made with it still load.
+The Mods tab can add one script, `game/zz_emend_walkthrough.rpy`, that writes a short note beside each choice in the game, such as `Mika affection +1`. The game reads its own script while you play, so an update needs no new copy. Captions, choice screens and what a choice does are left as they are, and the notes can be switched off from the menu. Removing the script puts the game back, and saves made with it still load.
+
+Under each choice the note can say:
+
+- what it changes, including changes made through a small shared label such as `call AffectionChange(mika)` or a method such as `mika.add_love(2)`. A choice that only talks is marked `no change`.
+- `opens Mika route` or `closes Mika route`, read from yes/no flags named for a romance or a rejection, including when passing over the only choice that opens one.
+- which replay scene it leads to or is needed for, for games that unlock a gallery with `renpy.end_replay()`.
+- how much of the story is its own: a separate path, its own scene, or a few different lines.
+
+A `Mods` button at the top right opens a menu to change numbers and yes/no flags, open every route (with undo), play any replay scene without unlocking it, and rename the main character. Changes are kept in saves made afterwards. These notes are read from the script alone, so a game that hides its logic in custom code can have gaps. Variable names are turned into readable ones from the game's characters and your profile rules, and you can correct any of them once.
 
 ### Gallery unlock (experimental)
 

@@ -1038,21 +1038,32 @@ fn walk_names(flow: &Flow, script: &Script, profile: &Profile) -> (usize, Vec<Wa
     (choices.len(), names)
 }
 
-/// Every name the mod is given: the ones worked out now, and corrections for
-/// variables this version of the game no longer changes.
-fn mod_names(names: &[WalkName], profile: &Profile) -> BTreeMap<String, String> {
-    let mut out = profile.names.clone();
-    out.extend(names.iter().map(|n| (n.var.clone(), n.name.clone())));
+/// Every name the mod is given: one for each variable the story changes, for
+/// its menu, with the user's corrections over them.
+fn mod_names(flow: &Flow, script: &Script, profile: &Profile) -> BTreeMap<String, String> {
+    let mut out: BTreeMap<String, String> = flow
+        .changed()
+        .into_iter()
+        .map(|var| (var.to_string(), emend_classify::readable_name(var, &script.characters, &profile.rules)))
+        .collect();
+    out.extend(profile.names.clone());
     out
 }
 
-async fn read_walkthrough(state: &AppState, game_dir: &Path, game: &str, rescan: bool) -> CmdResult<(Walkthrough, Profile)> {
+/// Writes the mod with the names as they stand.
+async fn install_walkthrough(state: &AppState, game_dir: &Path, game: &str) -> CmdResult<()> {
+    let script = script_for(state, game_dir, false).await?;
+    let flow = flow_for(state, game_dir, &script, false).await?;
+    renpy_walk::install(game_dir, &mod_names(&flow, &script, &state.load_profile(game))).map_err(err)
+}
+
+async fn read_walkthrough(state: &AppState, game_dir: &Path, game: &str, rescan: bool) -> CmdResult<Walkthrough> {
     let script = script_for(state, game_dir, rescan).await?;
     let flow = flow_for(state, game_dir, &script, rescan).await?;
     let profile = state.load_profile(game);
     let (choices, names) = walk_names(&flow, &script, &profile);
     let installed = renpy_walk::installed(game_dir);
-    Ok((Walkthrough { game_dir: Some(game_dir.to_path_buf()), installed, choices, names }, profile))
+    Ok(Walkthrough { game_dir: Some(game_dir.to_path_buf()), installed, choices, names })
 }
 
 #[tauri::command]
@@ -1060,7 +1071,7 @@ async fn walkthrough(state: State<'_, AppState>, save_dir: PathBuf, game: String
     let Some(game_dir) = game_dir_for(&state, &save_dir) else {
         return Ok(Walkthrough { game_dir: None, installed: false, choices: 0, names: Vec::new() });
     };
-    Ok(read_walkthrough(&state, &game_dir, &game, rescan).await?.0)
+    read_walkthrough(&state, &game_dir, &game, rescan).await
 }
 
 /// Adds or removes the walkthrough mod in the game folder.
@@ -1074,8 +1085,7 @@ async fn walkthrough_set(state: State<'_, AppState>, save_dir: PathBuf, game: St
     if script.is_empty() {
         return Err("Emend could not read a game script in that folder".into());
     }
-    let (walk, profile) = read_walkthrough(&state, &game_dir, &game, false).await?;
-    renpy_walk::install(&game_dir, &mod_names(&walk.names, &profile)).map_err(err)
+    install_walkthrough(&state, &game_dir, &game).await
 }
 
 /// Keeps the user's name for a variable, or drops it with `None`, and rewrites
@@ -1092,8 +1102,7 @@ async fn walkthrough_name(state: State<'_, AppState>, save_dir: PathBuf, game: S
     };
     state.store_profile(&profile)?;
     if let Some(game_dir) = game_dir_for(&state, &save_dir).filter(|d| renpy_walk::installed(d)) {
-        let (walk, profile) = read_walkthrough(&state, &game_dir, &game, false).await?;
-        renpy_walk::install(&game_dir, &mod_names(&walk.names, &profile)).map_err(err)?;
+        install_walkthrough(&state, &game_dir, &game).await?;
     }
     Ok(())
 }
@@ -1678,7 +1687,7 @@ mod tests {
         profile.names.insert("gone".into(), "Old".into());
         let (choices, names) = walk_names(&flow, &Script::default(), &profile);
         assert_eq!((choices, names[0].name.as_str(), names[0].auto.as_str()), (1, "Coins", "Gold"));
-        let given = mod_names(&names, &profile);
+        let given = mod_names(&flow, &Script::default(), &profile);
         assert_eq!((given["gold"].as_str(), given["gone"].as_str()), ("Coins", "Old"));
     }
 
