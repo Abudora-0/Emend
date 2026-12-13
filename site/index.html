@@ -63,12 +63,12 @@
       <span class="seg"><span>Classic</span><span class="on">Smart</span></span>
     </div>
     <div class="lenses">
-      <div class="lens" style="--c:var(--text-soft)"><span>All</span><b>86</b></div>
-      <div class="lens on" style="--c:var(--money)"><span>Money</span><b>4</b></div>
-      <div class="lens" style="--c:var(--hearts)"><span>Hearts</span><b>12</b></div>
-      <div class="lens" style="--c:var(--route)"><span>Route</span><b>21</b></div>
-      <div class="lens" style="--c:var(--progress)"><span>Progress</span><b>6</b></div>
-      <div class="lens" style="--c:var(--items)"><span>Items</span><b>14</b></div>
+      <div class="lens c-soft"><span>All</span><b>86</b></div>
+      <div class="lens on c-money"><span>Money</span><b>4</b></div>
+      <div class="lens c-hearts"><span>Hearts</span><b>12</b></div>
+      <div class="lens c-route"><span>Route</span><b>21</b></div>
+      <div class="lens c-progress"><span>Progress</span><b>6</b></div>
+      <div class="lens c-items"><span>Items</span><b>14</b></div>
     </div>
     <table class="vars">
       <thead><tr><th>Variable</th><th>Value</th><th>Lens</th><th class="r">Fit</th></tr></thead>
@@ -76,16 +76,16 @@
         <tr class="edit">
           <td>store.gold</td>
           <td><s>12400</s><i class="arrow">&rarr;</i><b>12650</b><span class="chip">changed</span></td>
-          <td><span class="pill" style="--c:var(--money)">Money</span></td>
+          <td><span class="pill c-money">Money</span></td>
           <td class="r">0.96</td>
         </tr>
-        <tr><td>store.coins</td><td>38</td><td><span class="pill" style="--c:var(--money)">Money</span></td><td class="r">0.81</td></tr>
-        <tr><td>aff_mira</td><td>64</td><td><span class="pill" style="--c:var(--hearts)">Hearts</span></td><td class="r">0.93</td></tr>
-        <tr><td>aff_jun</td><td>41</td><td><span class="pill" style="--c:var(--hearts)">Hearts</span></td><td class="r">0.93</td></tr>
-        <tr><td>mira_route_open</td><td>True</td><td><span class="pill" style="--c:var(--route)">Route</span></td><td class="r">0.88</td></tr>
-        <tr><td>day</td><td>14</td><td><span class="pill" style="--c:var(--progress)">Progress</span></td><td class="r">0.90</td></tr>
-        <tr><td>tk_lantern</td><td>1</td><td><span class="pill" style="--c:var(--items)">Items</span></td><td class="r">0.74</td></tr>
-        <tr class="dim"><td>flag_x7</td><td>0</td><td><span class="pill" style="--c:var(--unsure)">Unsorted</span></td><td class="r">0.21</td></tr>
+        <tr><td>store.coins</td><td>38</td><td><span class="pill c-money">Money</span></td><td class="r">0.81</td></tr>
+        <tr><td>aff_mira</td><td>64</td><td><span class="pill c-hearts">Hearts</span></td><td class="r">0.93</td></tr>
+        <tr><td>aff_jun</td><td>41</td><td><span class="pill c-hearts">Hearts</span></td><td class="r">0.93</td></tr>
+        <tr><td>mira_route_open</td><td>True</td><td><span class="pill c-route">Route</span></td><td class="r">0.88</td></tr>
+        <tr><td>day</td><td>14</td><td><span class="pill c-progress">Progress</span></td><td class="r">0.90</td></tr>
+        <tr><td>tk_lantern</td><td>1</td><td><span class="pill c-items">Items</span></td><td class="r">0.74</td></tr>
+        <tr class="dim"><td>flag_x7</td><td>0</td><td><span class="pill c-unsure">Unsorted</span></td><td class="r">0.21</td></tr>
       </tbody>
     </table>
     <div class="win-foot">
@@ -119,12 +119,12 @@
       <h3>Smart</h3>
       <p>Variables are sorted into lenses. Each guess comes with a confidence score and the reasons behind it, so you can see why <code>aff_mira</code> counts as Hearts before you trust it.</p>
       <div class="lens-row">
-        <div style="--c:var(--money)"><b>Money</b><span>gold, coins, cash</span></div>
-        <div style="--c:var(--hearts)"><b>Hearts</b><span>affection, trust</span></div>
-        <div style="--c:var(--route)"><b>Route flags</b><span>true or false switches</span></div>
-        <div style="--c:var(--progress)"><b>Progress</b><span>day, chapter, week</span></div>
-        <div style="--c:var(--items)"><b>Items</b><span>inventory counts</span></div>
-        <div style="--c:var(--unsure)"><b>Unsorted</b><span>you decide</span></div>
+        <div class="c-money"><b>Money</b><span>gold, coins, cash</span></div>
+        <div class="c-hearts"><b>Hearts</b><span>affection, trust</span></div>
+        <div class="c-route"><b>Route flags</b><span>true or false switches</span></div>
+        <div class="c-progress"><b>Progress</b><span>day, chapter, week</span></div>
+        <div class="c-items"><b>Items</b><span>inventory counts</span></div>
+        <div class="c-unsure"><b>Unsorted</b><span>you decide</span></div>
       </div>
       <p class="aside">Unsorted values can be sorted with one click, and every choice becomes a <strong>profile rule</strong> for that game: <code>aff_*</code> is Hearts, <code>tk_*</code> is Items. Rules only change how Smart mode groups things. They never edit a save, and they can be exported to share with other players.</p>
     </article>

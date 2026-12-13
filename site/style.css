@@ -109,6 +109,15 @@ main, .foot { max-width: var(--wrap); margin: 0 auto; padding: 0 24px; }
 .seg { display: flex; padding: 3px; border-radius: 10px; background: var(--well); border: 1px solid var(--line); flex: none; }
 .seg span { padding: 3px 11px; border-radius: 7px; font: 500 11.5px var(--mono); color: var(--muted); }
 .seg .on { background: var(--bone); color: var(--on-bone); font-weight: 600; }
+/* Lens colours. The page's security policy blocks inline styles. */
+.c-soft { --c: var(--text-soft); }
+.c-money { --c: var(--money); }
+.c-hearts { --c: var(--hearts); }
+.c-route { --c: var(--route); }
+.c-progress { --c: var(--progress); }
+.c-items { --c: var(--items); }
+.c-unsure { --c: var(--unsure); }
+
 .lenses { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; padding: 14px 16px 6px; }
 .lens { position: relative; padding: 9px 10px 8px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); overflow: hidden; }
 .lens::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--c); opacity: 0.8; }
