@@ -351,6 +351,10 @@ def _describe(var, op, got):
     if _number(got):
         return "%s = %s" % (label, _plain(got))
     if hasattr(got, "split"):
+        # A note of which answer was given says nothing the choice does not.
+        lower = var.lower()
+        if ("choice" in lower or "answer" in lower) and not ("path" in lower or "route" in lower):
+            return None
         return "%s: %s" % (label, got[:24])
     return None
 

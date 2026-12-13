@@ -1,5 +1,6 @@
 //! Gallery unlocking: what a Ren'Py game locks and how, and a drop-in that
-//! opens the engine's galleries without touching what the story sees.
+//! puts Unlock and Lock buttons in its galleries without touching what the
+//! story sees.
 
 use crate::pickle::{Id, PObj, Pickle};
 use crate::renpy_fix::{attrs, first_str, str_of};
@@ -48,9 +49,13 @@ pub struct Galleries {
     bases: BTreeMap<String, String>,
     /// First arguments of constructor calls, by class name.
     keys: BTreeMap<String, BTreeSet<String>>,
-    /// Screens that read `.unlocked`, and screens that start replays.
+    /// Classes that set `locked` or `unlocked` as a plain attribute.
+    assigned: BTreeSet<String>,
+    /// Screens that read `.unlocked` or `.locked`, and screens that start replays.
     testing: BTreeSet<String>,
     replaying: BTreeSet<String>,
+    /// Screens with something to unlock on them.
+    stocked: BTreeSet<String>,
 }
 
 fn identifier(text: &str) -> &str {
@@ -71,6 +76,16 @@ fn literal(text: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// Whether a line of a screen puts something lockable on it.
+fn holds_locks(text: &str) -> bool {
+    text.contains("unlock") || text.contains("make_button(") || calls(text, "Replay(").next().is_some()
+}
+
+/// Whether what follows a name gives it a value.
+fn assigns(rest: &str) -> bool {
+    rest.trim_start().strip_prefix('=').is_some_and(|v| !v.starts_with('='))
 }
 
 /// Calls of `name(`, not of a longer name ending in it.
@@ -160,6 +175,9 @@ impl Galleries {
                 if decorated && t.starts_with("def unlocked(") || t.starts_with("unlocked = property(") {
                     self.unlocked_in.insert(name.clone());
                 }
+                if ["self.locked", "self.unlocked"].iter().any(|a| t.strip_prefix(a).is_some_and(assigns)) {
+                    self.assigned.insert(name.clone());
+                }
             }
             decorated = t == "@property";
         }
@@ -199,11 +217,14 @@ impl Galleries {
                 continue;
             }
             let Some(screen) = &screen else { continue };
-            if t.contains(".unlocked") {
+            if t.contains(".unlocked") || t.contains(".locked") {
                 self.testing.insert(screen.clone());
             }
             if calls(t, "Replay(").next().is_some() {
                 self.replaying.insert(screen.clone());
+            }
+            if holds_locks(t) {
+                self.stocked.insert(screen.clone());
             }
             if !is_gallery_screen(screen) {
                 continue;
@@ -250,11 +271,14 @@ impl Galleries {
             }
             match &p.objs[id] {
                 PObj::Scalar { value: Value::Str(s), .. } => {
-                    if s.contains(".unlocked") {
+                    if s.contains(".unlocked") || s.contains(".locked") {
                         self.testing.insert(screen.to_string());
                     }
                     if calls(s, "Replay(").next().is_some() {
                         self.replaying.insert(screen.to_string());
+                    }
+                    if holds_locks(s) {
+                        self.stocked.insert(screen.to_string());
                     }
                 }
                 PObj::Tuple(t) | PObj::List(t) => stack.extend(t),
@@ -281,83 +305,10 @@ impl Galleries {
     }
 }
 
-/// Runs only while a gallery screen is being drawn or an engine gallery is
-/// asked, and writes nothing, so story checks and saves behave as before.
-const BODY: &str = r##"
-    import inspect
-
-    # Set while the game records its own progress, which must see the truth.
-    writing = [0]
-
-    def in_gallery():
-        if renpy.store._in_replay:
-            return False
-        screen = renpy.current_screen()
-        if screen is None:
-            return False
-        name = screen.screen_name[0]
-        if name in SCREENS:
-            return True
-        name = name.lower()
-        return "gallery" in name or any(word in WORDS for word in name.split("_"))
-
-    def _reward(item):
-        names = [cls.__name__.lower() for cls in inspect.getmro(item.__class__)]
-        return any(word in name for name in names for word in REWARDS)
-
-    # A game's own record of what is unlocked, as an `unlocked` property.
-    def open_record(cls):
-        old = cls.__dict__.get("unlocked")
-        if not isinstance(old, property) or str(cls.__module__).startswith("renpy") or getattr(old.fget, "zz_emend", False):
-            return
-
-        def get(item):
-            if not writing[0] and in_gallery() and not _reward(item):
-                return True
-            return old.fget(item)
-
-        def put(item, value):
-            writing[0] += 1
-            try:
-                old.fset(item, value)
-            finally:
-                writing[0] -= 1
-
-        get.zz_emend = True
-        cls.unlocked = property(get, old.fset and put, old.fdel)
-
-    def open_records():
-        for store in list(renpy.python.store_dicts.values()):
-            for value in list(store.values()):
-                if inspect.isclass(value):
-                    for cls in inspect.getmro(value):
-                        open_record(cls)
-
-    def _unlocking(original):
-        def seen(*args, **kwargs):
-            if in_gallery():
-                return True
-            return original(*args, **kwargs)
-        return seen
-
-    for _name in ("seen_label", "seen_image", "seen_audio"):
-        setattr(renpy, _name, _unlocking(getattr(renpy, _name)))
-
-init 999 python:
-    def zz_emend_open_galleries():
-        # The button and image classes are private, so a throwaway gallery hands them over.
-        probe = Gallery()
-        probe.button("zz_emend")
-        probe.image("zz_emend")
-        button = probe.buttons["zz_emend"]
-        type(button).check_unlock = lambda self: bool(self.images)
-        type(button.images[0]).check_unlock = lambda self, all_prior: True
-        MusicRoom.is_unlocked = lambda self, filename: True
-        Replay.get_sensitive = lambda self: True
-
-    zz_emend_open_galleries()
-    zz_emend_gallery.open_records()
-"##;
+/// The mod's parts. It answers only while a gallery is drawn or asked, and the
+/// one thing it keeps is which of its two buttons is on.
+const PYTHON: &str = include_str!("gallery/mod.py");
+const SCREENS: &str = include_str!("gallery/screens.rpy");
 
 /// A Python tuple of strings, escaped so that nothing from a game can end one.
 fn tuple(items: &[&str]) -> String {
@@ -366,12 +317,32 @@ fn tuple(items: &[&str]) -> String {
 }
 
 pub fn script(g: &Galleries) -> String {
+    let mut code = String::new();
+    for line in PYTHON.lines() {
+        if !line.is_empty() {
+            code.push_str("    ");
+            code.push_str(line);
+        }
+        code.push('\n');
+    }
+    // Where the buttons go. A gallery's name alone is not enough: a game may
+    // call the icon that opens it `memory_icon`. `_gallery` is the image viewer.
+    let screens: BTreeSet<&str> = g
+        .screens
+        .intersection(&g.stocked)
+        .map(String::as_str)
+        .chain(g.record_screens())
+        .filter(|n| !n.starts_with('_'))
+        .collect();
     format!(
-        "# Added by Emend. Opens the game's galleries. To undo, delete this file and its .rpyc.\n\n\
-         init 999 python in zz_emend_gallery:\n\n    WORDS = {}\n    REWARDS = {}\n    SCREENS = {}\n{BODY}",
+        "# Added by Emend. Adds Unlock and Lock buttons to the game's galleries. \
+         To undo, delete this file and its .rpyc.\n\n\
+         init 999 python in zz_emend_gallery:\n\n    WORDS = {}\n    REWARDS = {}\n    SCREENS = {}\n    ATTRIBUTES = {}\n\n{code}{}",
         tuple(WORDS),
         tuple(REWARDS),
-        tuple(&g.record_screens())
+        tuple(&screens.into_iter().collect::<Vec<_>>()),
+        tuple(&g.assigned.iter().map(String::as_str).collect::<Vec<_>>()),
+        SCREENS.replace("\r\n", "\n")
     )
 }
 
@@ -427,7 +398,32 @@ mod tests {
         assert_eq!(g.records().into_iter().collect::<Vec<_>>(), ["Record", "Scene", "Trophy"]);
         let keys: Vec<_> = g.record_keys().into_iter().map(|(c, k)| (c, k.iter().cloned().collect::<Vec<_>>())).collect();
         assert_eq!(keys, [("Scene", vec!["beach".to_string(), "pool".into()])]);
+        // memories_hub holds nothing to unlock, so it gets no buttons.
         assert!(script(&g).contains("SCREENS = (\"scene_list\",)"));
+    }
+
+    #[test]
+    fn finds_plain_lock_attributes() {
+        let mut g = Galleries::default();
+        g.read_source(concat!(
+            "init python:\n",
+            "    class Scene():\n",
+            "        def __init__(self, label, locked=True):\n",
+            "            self.locked = locked\n",
+            "    class Door():\n",
+            "        def check(self):\n",
+            "            return self.locked == 1\n",
+        ));
+        assert!(script(&g).contains("ATTRIBUTES = (\"Scene\",)"));
+    }
+
+    #[test]
+    fn script_keeps_python_indented_and_starts_locked() {
+        let text = script(&Galleries::default());
+        let block = text.split("\ninit 999 python:\n").next().unwrap();
+        let block = block.split("init 999 python in zz_emend_gallery:\n").nth(1).unwrap();
+        assert!(block.lines().all(|l| l.is_empty() || l.starts_with("    ")), "{block}");
+        assert!(text.contains("return bool(renpy.store.persistent.zz_emend_gallery_unlock)"));
     }
 
     #[test]

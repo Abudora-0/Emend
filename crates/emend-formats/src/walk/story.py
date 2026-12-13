@@ -130,6 +130,35 @@ def _reach(first, stop, budget, steps=_steps):
         queue.extend(steps(node))
     return seen, True, met
 
+# ---- who a part of the story is about ----
+
+# The variables the player's own character is often kept in.
+HERO = python_set(("pc", "mc", "player", "hero", "protagonist", "name", "playername", "mcname"))
+
+# The name each character variable speaks under. The player's, which is a
+# variable such as "[pc_name]", and unnamed speakers are left out.
+def _cast():
+    if "cast" not in _story:
+        found = python_dict()
+        for var, value in list(renpy.store.__dict__.items()):
+            if type(value).__name__ in ("ADVCharacter", "NVLCharacter"):
+                name = getattr(value, "name", None)
+                if hasattr(name, "split") and "[" not in name and any(c.isalpha() for c in name):
+                    if var.split("_")[0].lower() not in HERO:
+                        found[var] = name
+        _story["cast"] = found
+    return _story["cast"]
+
+# Who says the most in some statements.
+def _speaker(nodes):
+    cast, said = _cast(), python_dict()
+    for node in nodes:
+        if type(node).__name__ in ("Say", "TranslateSay"):
+            name = cast.get(getattr(node, "who", None))
+            if name:
+                said[name] = said.get(name, 0) + 1
+    return max(sorted(said), key=said.get) if said else None
+
 # ---- how much of the story a choice has to itself ----
 
 # For each choice: what only it goes through, whether it gets back to the
@@ -179,7 +208,8 @@ def _size_note(menu, index):
         return "separate path"
     lines, scenes = _size(own)
     if lines >= 30 or (scenes and lines >= 8):
-        return "own scene, %d lines" % lines
+        who = _speaker(own)
+        return ("own scene with %s, %d lines" % (who, lines)) if who else "own scene, %d lines" % lines
     if lines:
         return "%d different line%s" % (lines, "" if lines == 1 else "s")
     return None
@@ -372,6 +402,26 @@ def _atoms(condition):
             found.append((_name(node.left), type(node.ops[0]).__name__, _value(node.comparators[0])))
     return [a for a in found if not a[0].startswith("_")]
 
+# Whose scene it is: the route it asks for, else who talks most in it.
+def _scene_of(scene):
+    for need in scene["needs"]:
+        if need[0] != "if":
+            continue
+        for var, op, value in _atoms(need[1]):
+            route = _route(var, value) if op == "is" else None
+            if route and route[1]:
+                return route[0]
+    if scene["label"]:
+        return _speaker(_reach(_label(scene["label"]), (), 600, _edges)[0])
+    above, chain = _dominators(), python_list()
+    node = scene["end"]
+    while node in above and above[node] is not node and len(chain) < 300:
+        chain.append(node)
+        if type(node).__name__ == "Label":
+            break
+        node = above[node]
+    return _speaker(chain)
+
 def _scenes():
     if "scenes" in _story:
         return _story["scenes"]
@@ -392,7 +442,9 @@ def _scenes():
             continue
         titles.add(title)
         # What it takes to get to the end, so conditions inside the scene count.
-        scenes.append(python_dict(end=end, label=label, title=title, var=var, needs=_requirements(end)))
+        scene = python_dict(end=end, label=label, title=title, var=var, needs=_requirements(end))
+        scene["who"] = _scene_of(scene)
+        scenes.append(scene)
     _story["scenes"] = scenes
     return scenes
 
@@ -400,30 +452,37 @@ def _listed(titles):
     more = " +%d more" % (len(titles) - 2) if len(titles) > 2 else ""
     return ", ".join(titles[:2]) + more
 
+# "Cerys scene", "2 Cerys scenes", or the titles when no one can be named.
+def _about(scenes):
+    names = python_list()
+    for scene in scenes:
+        if scene["who"] and scene["who"] not in names:
+            names.append(scene["who"])
+    if not names:
+        return "%s: %s" % ("scene" if len(scenes) == 1 else "scenes", _listed([s["title"] for s in scenes]))
+    count = "%d " % len(scenes) if len(scenes) > 1 and len(names) == 1 else ""
+    return "%s%s scene%s" % (count, " + ".join(names[:2]), "s" if len(scenes) > 1 else "")
+
 def _scene_notes(menu, index):
     branches = _branches(menu)
     own = branches[index][0] if index in branches else ()
     sets = python_dict((var, value) for var, op, value in _changes(menu, index)
                        if op == "set" and isinstance(value, bool))
-    only, leads, needed, locks = python_list(), python_list(), python_list(), python_list()
+    leads, needed, locks = python_list(), python_list(), python_list()
     for scene in _scenes():
-        title = scene["title"]
-        if any(n[0] == "choice" and n[1] is menu and n[2] == index for n in scene["needs"]):
-            only.append(title)
-            continue
-        if scene["end"] in own:
-            leads.append(title)
+        only = any(n[0] == "choice" and n[1] is menu and n[2] == index for n in scene["needs"])
+        if only or scene["end"] in own:
+            leads.append(scene)
             continue
         for need in scene["needs"]:
             if need[0] != "if":
                 continue
             hit = [sets[var] == want for var, op, want in _atoms(need[1]) if op == "is" and var in sets]
             if hit:
-                (needed if all(hit) else locks).append(title)
+                (needed if all(hit) else locks).append(scene)
                 break
-    found = [("scene", u"★ only way to %s", only), ("scene", u"★ leads to %s", leads),
-             ("scene", u"★ needed for %s", needed), ("lock", u"locks %s", locks)]
-    return [(kind, text % _listed(titles)) for kind, text, titles in found if titles]
+    found = [("scene", u"★ %s", leads), ("scene", u"★ needed for %s", needed), ("lock", u"locks %s", locks)]
+    return [(kind, text % _about(scenes)) for kind, text, scenes in found if scenes]
 
 _notes = python_dict()
 

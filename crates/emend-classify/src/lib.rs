@@ -405,6 +405,37 @@ const SCENES: &[&str] = &["scene", "gallery", "replay", "cg", "memory", "event"]
 /// Words that start a sentence-like flag, as in `told_mika`.
 const ACTIONS: &[&str] = &["told", "met", "saw", "got", "gave", "took", "kept", "left", "has", "is", "did", "was", "knows", "kiss", "ask", "tell"];
 
+/// Endings glued to a name that count how things stand with them, as in `lisast`.
+const POINTS: &[&str] = &["st", "pts", "pt", "points", "rel", "aff", "love", "lp", "rp", "score"];
+/// Short words that may be left on either side of a name pulled out of a word.
+const JOINERS: &[&str] = &["to", "at", "in", "on", "of", "my", "no", "is"];
+
+/// Splits the names in `cast` out of a word, so `miraexit` reads as two words.
+fn unglue(word: &str, cast: &[&str]) -> Vec<String> {
+    for &name in cast {
+        if let Some(end) = word.strip_prefix(name).filter(|end| POINTS.contains(end)) {
+            let end = if matches!(end, "st" | "score") { "points" } else { end };
+            return vec![name.to_string(), end.to_string()];
+        }
+    }
+    let fits = |part: &str| part.is_empty() || part.len() >= 3 || JOINERS.contains(&part);
+    // Short names turn up inside other words too often to be trusted.
+    for &name in cast.iter().filter(|n| n.len() >= 4) {
+        let Some(at) = word.find(name) else { continue };
+        let (before, after) = (&word[..at], &word[at + name.len()..]);
+        if (before.is_empty() && after.is_empty()) || !fits(before) || !fits(after) {
+            continue;
+        }
+        let mut out = if before.is_empty() { Vec::new() } else { unglue(before, cast) };
+        out.push(name.to_string());
+        if !after.is_empty() {
+            out.extend(unglue(after, cast));
+        }
+        return out;
+    }
+    vec![word.to_string()]
+}
+
 /// A variable name as a player would say it, such as "Mika affection" for
 /// `aff_mika`. `characters` are the game's `(variable, shown name)` pairs.
 /// Empty when a profile rule marks the variable as noise.
@@ -468,6 +499,8 @@ pub fn readable_name(var: &str, characters: &[(String, String)], rules: &[Rule])
             }
         }
     }
+    let firsts: Vec<&str> = cast.iter().map(|c| c.0.as_str()).collect();
+    words = words.iter().flat_map(|w| unglue(w, &firsts)).collect();
     // `aff_mika` reads as "Mika affection", but `told_mika` must keep its order.
     let action = words.first().is_some_and(|w| w.ends_with("ed") || ACTIONS.contains(&w.as_str()));
     let lead = words.iter().position(|w| named(w).is_some()).filter(|&i| i == 0 || (words.len() <= 3 && !action));
@@ -539,6 +572,18 @@ mod tests {
         assert_eq!(lens("_window_subtitle"), Lens::Noise);
         assert_eq!(g["store/aff_mika"].group.as_deref(), Some("mika"));
         assert!(g["store/gold"].confidence >= 80);
+    }
+
+    #[test]
+    fn names_glued_into_words_come_apart() {
+        let cast: Vec<(String, String)> =
+            ["Lisa", "Mira", "Mark", "Tom"].iter().map(|n| (n.to_lowercase(), n.to_string())).collect();
+        let name = |v: &str| readable_name(v, &cast, &[]);
+        assert_eq!(name("lisast"), "Lisa points");
+        assert_eq!(name("miraexit"), "Mira exit");
+        assert_eq!(name("honesttolisaaboutmira"), "Honestto Lisa about Mira");
+        assert_eq!(name("market"), "Market");
+        assert_eq!(name("tomorrow"), "Tomorrow");
     }
 
     #[test]

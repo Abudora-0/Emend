@@ -80,13 +80,13 @@
       <span class="tag unsure">Untested</span>
     </div>
     <p>
-      Adds one script to the game. While a menu is up, a short note beside each choice says what it changes, such as
-      <span class="code">Mika affection +1</span>, whether it opens or closes a route, which replay scene it leads to and
-      how far the story splits. Choices that run custom code may get no note.
+      Adds one script to the game. Each choice is coloured: green when it helps, red when something drops or a route or
+      scene is missed, yellow when it changes nothing that matters. A note beside it says what changes, such as
+      <span class="code">Mika affection +1</span>, and whose scene it leads to. Choices that run custom code may get no note.
     </p>
     <p>
-      In the game, a Mods button opens a menu to change values, open every route, play replay scenes and rename your
-      character. A second button turns the notes off.
+      In the game, a Walkthrough button opens a menu to change values, open every route and rename your character. Notes and
+      colours can each be switched off there.
     </p>
     <p>
       The game reads its own script as you play, so an update needs no new copy. Removing it takes the one file out again,

@@ -36,7 +36,7 @@
     busy = true;
     try {
       await api.gallerySet(saveDir, on);
-      app.notify("ok", on ? "Gallery unlock added. It works from the next time the game starts." : "Gallery unlock removed.");
+      app.notify("ok", on ? "Gallery buttons added. They appear from the next time the game starts." : "Gallery buttons removed.");
       await reload();
     } catch (e) {
       app.notify("error", errorText(e));
@@ -86,20 +86,22 @@
 {:else if !out.game_dir}
   <div class="card">
     <div class="head"><span class="ftitle">Where is {game} installed?</span></div>
-    <p>The gallery unlock goes in the game's folder: the one with the game's .exe and a folder called game.</p>
+    <p>The gallery buttons go in the game's folder: the one with the game's .exe and a folder called game.</p>
     <div><button class="btn small primary" onclick={pickFolder}>Locate game folder</button></div>
   </div>
 {:else}
   <div class="card">
     <div class="head">
-      <span class="ftitle">Unlock galleries</span>
+      <span class="ftitle">Unlock and lock buttons in the game's gallery</span>
       <span class="tag unsure">Untested</span>
     </div>
     <p>
-      Adds one script to the game. The engine's galleries, music rooms and replay buttons open, gallery screens treat every
-      scene, picture and track as seen, and so do the game's own unlock records there, except trophies and achievements. The
-      story still gets the true answer, Emend writes nothing to your saves or persistent data, and removing the script locks
-      things again. A replay of a scene you have not reached can use names that are not set yet.
+      Adds one script to the game. Its galleries and replay screens get two buttons: <b>Unlock all</b> opens every scene and
+      picture, and <b>Lock unseen</b> shows only what you have reached by playing, so you can tell what is left.
+    </p>
+    <p class="hint">
+      Nothing is written to your saves or the game's records, and a scene watched while unlocked still counts as unseen.
+      A replay of a scene you have not reached can use names that are not set yet.
     </p>
     <p class="hint">
       {found.length || out.records.length

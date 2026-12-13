@@ -1,5 +1,3 @@
-import copy
-
 _hints = python_dict()
 
 # The script cannot change while the game runs, and a menu is redrawn often.
@@ -9,24 +7,111 @@ def hint(location, index):
         _hints[key] = _hint(location, index)
     return _hints[key]
 
-def _hint(location, index):
-    menu = _menu(location)
-    if menu is None or not isinstance(index, int) or not 0 <= index < len(menu.items) or menu.items[index][2] is None:
-        return ""
+# The changes only this choice makes, and whether that is surely all it does.
+def _own(menu, index):
     paths = [_path(menu, i)[0] for i, item in enumerate(menu.items) if item[2] is not None]
     # What happens whatever is picked says nothing about this choice.
     shared = set()
     if len(paths) > 1:
         shared = set.intersection(*[set(id(n) for n, _ in path) for path in paths])
     path, sure = _path(menu, index)
-    if sure and not path:
+    return [e for n, found in path if id(n) not in shared for e in found], sure
+
+def _pickable(location, index):
+    menu = _menu(location)
+    if menu is None or not isinstance(index, int) or not 0 <= index < len(menu.items) or menu.items[index][2] is None:
+        return None
+    return menu
+
+def _hint(location, index):
+    menu = _pickable(location, index)
+    if menu is None:
+        return ""
+    effects, sure = _own(menu, index)
+    if sure and not _path(menu, index)[0]:
         return NOTHING
-    effects = [e for n, found in path if id(n) not in shared for e in found]
     parts = [p for p in (_describe(*e) for e in effects) if p]
     text = ", ".join(parts[:3])
     if len(parts) > 3:
         text += " +%d more" % (len(parts) - 3)
     return text
+
+# ---- good, bad or neither ----
+
+GOOD, BAD, SAME, SIZE = "#8ce99a", "#ff8787", "#ffe28a", "#a5d8ff"
+
+# Numbers the player wants to keep low.
+UNWANTED = ("suspicion", "suspicious", "anger", "angry", "hate", "hatred", "jealousy", "jealous",
+            "stress", "fear", "doubt", "distrust", "annoyance", "annoyed", "resentment")
+
+# 1 for a change in the player's favour, -1 against, 0 for neither.
+def _worth(var, op, got):
+    if op != "add" or not got or _describe(var, op, got) is None:
+        return 0
+    var = var[6:] if var.startswith("store.") else var
+    words = (NAMES.get(var) or "").lower().split() + re.split(r"[._]", var.lower())
+    good = (got > 0) != any(word in UNWANTED for word in words)
+    return 1 if good else -1
+
+def _tone(effect):
+    return (SAME, GOOD, BAD)[_worth(*effect)]
+
+# The colour of a choice, or None when nothing is known about it.
+def verdict(location, index):
+    menu = _pickable(location, index)
+    if menu is None:
+        return None
+    kinds = [kind for kind, _ in notes(location, index)]
+    if "close" in kinds or "lock" in kinds:
+        return BAD
+    if "open" in kinds or "scene" in kinds:
+        return GOOD
+    effects, sure = _own(menu, index)
+    score = sum(_worth(*e) for e in effects)
+    if score:
+        return GOOD if score > 0 else BAD
+    return SAME if sure or effects or kinds else None
+
+# The choice's own words take the colour. Only what is shown changes: the
+# action keeps the game's text, so seen choices and history are as before.
+def _coloured(entry):
+    action = getattr(entry, "action", None)
+    if action is None:
+        return entry
+    try:
+        color = verdict(action.location, action.value)
+        if not color:
+            return entry
+        # Translated here, as the game would not find the tagged text.
+        caption = "{color=%s}%s{/color}" % (color, renpy.store.__(entry.caption))
+        painted = type(entry)((caption,) + tuple(entry)[1:])
+        painted.__dict__.update(entry.__dict__)
+        painted.caption = caption
+        painted.zz_emend_plain = entry
+        return painted
+    except Exception:
+        # A colour is never worth an error in the game.
+        return entry
+
+def _painted(show_screen):
+    def show(name, *args, **kwargs):
+        items = kwargs.get("items")
+        if items and not renpy.store.persistent.zz_emend_colours_off:
+            kwargs["items"] = [_coloured(i) if type(i).__name__ == "MenuEntry" else i for i in items]
+        return show_screen(name, *args, **kwargs)
+    show.zz_emend_original = show_screen
+    return show
+
+renpy.show_screen = _painted(getattr(renpy.show_screen, "zz_emend_original", renpy.show_screen))
+
+def toggle_colours():
+    persistent = renpy.store.persistent
+    persistent.zz_emend_colours_off = not persistent.zz_emend_colours_off
+    screen = renpy.get_screen("choice")
+    if screen is not None and "items" in screen.scope:
+        items = [getattr(i, "zz_emend_plain", i) for i in screen.scope["items"]]
+        screen.scope["items"] = items if persistent.zz_emend_colours_off else [_coloured(i) for i in items]
+    renpy.restart_interaction()
 
 def in_menu():
     return _menu(renpy.game.context().current) is not None
@@ -41,7 +126,7 @@ def _choice(widget):
             return action
     return None
 
-COLORS = {"open": "#8ce99a", "close": "#ff8787", "lock": "#ff8787", "scene": "#ffa8d5", "size": "#a5d8ff"}
+COLORS = {"open": GOOD, "scene": GOOD, "close": BAD, "lock": BAD, "size": SIZE}
 
 # Text from the game is shown as it is, never read as tags.
 def _colored(text, color):
@@ -51,8 +136,14 @@ def _colored(text, color):
 def _markup(location, index):
     lines = []
     text = hint(location, index)
-    if text:
-        lines.append(_colored(text, "#c8c8c8" if text == NOTHING else "#ffe28a"))
+    if text == NOTHING:
+        lines.append(_colored(text, SAME))
+    elif text:
+        effects = [e for e in _own(_menu(location), index)[0] if _describe(*e)]
+        parts = [_colored(_describe(*e), _tone(e)) for e in effects[:3]]
+        if len(effects) > 3:
+            parts.append(_colored("+%d more" % (len(effects) - 3), SAME))
+        lines.append(", ".join(parts))
     try:
         found = notes(location, index)
     except Exception:
@@ -61,34 +152,78 @@ def _markup(location, index):
         lines.append(u"  ·  ".join(_colored(note, COLORS[kind]) for kind, note in found))
     return "\n".join(lines)
 
+def _overlaps(a, b):
+    return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
+
+# The words of a choice for the list of notes, without its tags.
+def _said(label):
+    try:
+        label = renpy.substitute(label)
+    except Exception:
+        pass
+    return re.sub(r"\{[^{}]*\}", "", label)
+
+# Notes beside each choice, never over one. Where there is no room at the side,
+# they go together in a list above or below the choices.
 class Hints(renpy.Displayable):
+    def _text(self, text, height, **style):
+        return renpy.store.Text(
+            text, substitute=False, size=max(14, int(height / 52)), font="DejaVuSans.ttf",
+            color="#e6e6e6", outlines=[(3, "#000000cc", 0, 0)], **style)
+
+    def _choices(self):
+        for focus in renpy.display.focus.focus_list:
+            choice = _choice(focus.widget)
+            if focus.x is not None and choice is not None:
+                yield (focus.x, focus.y, focus.w, focus.h), choice
+
     def render(self, width, height, st, at):
         drawn = renpy.Render(width, height)
         if not in_menu():
             return drawn
-        for focus in renpy.display.focus.focus_list:
+        choices = list(self._choices())
+        taken = [rect for rect, _ in choices]
+        listed = []
+        for (x, y, w, h), choice in choices:
             try:
-                choice = _choice(focus.widget)
-                if focus.x is None or choice is None:
-                    continue
                 text = _markup(choice.location, choice.value)
             except Exception:
                 # A hint is never worth an error in the game.
                 continue
-            if not text:
-                continue
-            label = renpy.store.Text(
-                text, substitute=False, size=max(14, int(height / 50)), font="DejaVuSans.ttf",
-                color="#ffe28a", outlines=[(3, "#000000cc", 0, 0)])
-            beside = width - (focus.x + focus.w) - 24
-            room = beside if beside >= width / 5 else focus.w - 24
-            rendered = renpy.render(label, int(room), height, st, at)
-            w, h = rendered.get_size()
-            x = focus.x + focus.w + 12 if beside >= width / 5 else focus.x + focus.w - w - 12
-            drawn.blit(rendered, (int(x), int(focus.y + (focus.h - h) / 2)))
+            if text and not self._beside(drawn, text, (x, y, w, h), taken, width, height, st, at):
+                listed.append(u"{b}%s{/b}   %s" % (_said(choice.label).replace("{", "{{"), text.replace("\n", u"  ·  ")))
+        if listed:
+            self._list(drawn, listed, [rect for rect, _ in choices], width, height, st, at)
         # The buttons are known one frame after they are drawn.
         renpy.redraw(self, 0.1)
         return drawn
+
+    def _beside(self, drawn, text, choice, taken, width, height, st, at):
+        x, y, w, h = choice
+        for right, room in ((True, width - x - w - 24), (False, x - 24)):
+            if room < width * 0.14:
+                continue
+            label = self._text(text, height, text_align=0.0 if right else 1.0)
+            rendered = renpy.render(label, int(room), height, st, at)
+            tw, th = rendered.get_size()
+            rect = (x + w + 12 if right else x - 12 - tw, y + (h - th) / 2, tw, th)
+            if not any(_overlaps(rect, other) for other in taken):
+                drawn.blit(rendered, (int(rect[0]), int(rect[1])))
+                taken.append(rect)
+                return True
+        return False
+
+    def _list(self, drawn, lines, choices, width, height, st, at):
+        rendered = renpy.render(self._text("\n".join(lines), height), int(width * 0.7), height, st, at)
+        w, h = rendered.get_size()
+        first = min(y for _, y, _, _ in choices)
+        last = max(y + tall for _, y, _, tall in choices)
+        y = first - h - 30 if first >= height - last else last + 30
+        y = int(max(8, min(y, height - h - 8)))
+        x = int((width - w) / 2)
+        back = renpy.render(renpy.store.Solid("#12151ce6"), w + 32, h + 20, st, at)
+        drawn.blit(back, (x - 16, y - 10))
+        drawn.blit(rendered, (x, y))
 
 # ---- the mod menu ----
 
@@ -176,6 +311,18 @@ def _wanted():
         _story["wanted"] = found
     return _story["wanted"]
 
+# A character's own rows leave their name out.
+def short(label, who):
+    rest = label[len(who):].strip() if who else label
+    return rest[:1].upper() + rest[1:] if rest else label
+
+# What the story's highest check of a number still asks for.
+def goal(var):
+    wanted, now = _wanted().get(var), _current(var)
+    if wanted is None or now is None or isinstance(now, bool):
+        return ""
+    return "enough" if now >= wanted else "needs %s" % _plain(wanted)
+
 # What opening the routes changed and is still as it was left, so another save's
 # values are never put back over this one's.
 def undoable():
@@ -223,8 +370,6 @@ def name_variables():
     store = renpy.store.__dict__
     return [var for var in _story["names"] if hasattr(store.get(var), "split")]
 
-HERO = python_set(("pc", "mc", "player", "hero", "protagonist", "name", "playername", "mcname"))
-
 def name_label(var):
     if all(word in HERO for word in var.lower().split("_") if word):
         return "Your name"
@@ -234,73 +379,3 @@ def rename(var):
     name = renpy.invoke_in_new_context(renpy.input, "New name", default=get(var), length=30)
     if name and name.strip():
         change(var, name.strip())
-
-def needs_text(scene):
-    parts = python_list()
-    for need in scene["needs"]:
-        if need[0] == "choice":
-            said = need[1].items[need[2]][0]
-            parts.append(u"pick %s" % said if said.startswith('"') else u'pick "%s"' % said)
-            continue
-        for var, op, value in _atoms(need[1]):
-            label = NAMES.get(var) or _pretty(var)
-            if op == "is":
-                parts.append(label if value else "not " + label)
-            elif op in ("Gt", "GtE") and _number(value):
-                parts.append("%s %s+" % (label, _plain(value + 1 if op == "Gt" else value)))
-    unique = python_list()
-    for part in parts:
-        if part not in unique:
-            unique.append(part)
-    return ", ".join(unique[-4:])
-
-# (title, whether the gallery has it, what it needs, the scene).
-def scene_rows():
-    rows = python_list()
-    for scene in _scenes():
-        entry = renpy.store.__dict__.get(scene["var"]) if scene["var"] else None
-        locked = getattr(entry, "locked", None)
-        state = "" if locked is None else ("locked" if locked else "unlocked")
-        rows.append((scene["title"], state, needs_text(scene), scene))
-    return rows
-
-def _meeting(op, value):
-    if op in ("is", "Eq", "GtE"):
-        return value
-    return value + 1 if op == "Gt" and _number(value) else None
-
-# A replay starts from the game's opening values, so it is handed copies of what
-# the story has changed since, with the scene's own conditions met. Without them
-# a scene runs past its end into the rest of the game.
-def _scope(scene):
-    store, found = renpy.store.__dict__, python_dict()
-    for var in list(_setters()) + name_variables():
-        root = var.split(".")[0]
-        if not var.startswith(SKIP) and root in store and root not in found:
-            try:
-                found[root] = copy.deepcopy(store[root])
-            except Exception:
-                pass
-    entry = store.get(scene["var"]) if scene["var"] else None
-    found.update(copy.deepcopy(dict(getattr(entry, "scope", None) or {})))
-    for need in scene["needs"]:
-        if need[0] != "if":
-            continue
-        for var, op, value in _atoms(need[1]):
-            want, parts = _meeting(op, value), var.split(".")
-            if want is None or parts[0] not in found:
-                continue
-            if len(parts) == 1:
-                found[parts[0]] = want
-                continue
-            owner = found[parts[0]]
-            for part in parts[1:-1]:
-                owner = getattr(owner, _slot(owner, part))
-            name = _slot(owner, parts[-1])
-            if op in ("GtE", "Gt") and _number(getattr(owner, name, None)):
-                want = max(want, getattr(owner, name))
-            setattr(owner, name, want)
-    return found
-
-def play(scene):
-    renpy.run(renpy.store.Replay(scene["label"], scope=_scope(scene), locked=False))
