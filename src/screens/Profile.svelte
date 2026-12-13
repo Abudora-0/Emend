@@ -1,7 +1,8 @@
 <script lang="ts">
+  import EngineLogo from "../lib/EngineLogo.svelte";
   import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
   import { api, errorText, type Lens, type Profile, type Rule, type Variable } from "../lib/api";
-  import { initial, LENS, ruleMatches } from "../lib/format";
+  import { LENS, ruleMatches } from "../lib/format";
   import { app } from "../lib/store.svelte";
 
   const RULE_LENSES: Lens[] = ["Money", "Hearts", "RouteFlag", "Progress", "Stats", "Items", "Noise"];
@@ -157,7 +158,7 @@
   </div>
 {:else}
   <div class="sub">
-    <div class="tile">{initial(doc.game.name)}</div>
+    <EngineLogo engine={doc.game.engine} name={doc.game.name} />
     <div class="title">
       <span class="h">Profile</span>
       <span class="mono muted">{file}, saved on this computer</span>
@@ -239,20 +240,15 @@
   .empty { margin: auto; text-align: center; max-width: 460px; }
   .empty p { margin: 0 0 6px; }
   .picks { margin-top: 14px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-  .sub { height: 56px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 22px; border-bottom: 1px solid var(--line); }
-  .tile { width: 34px; height: 34px; flex: none; border-radius: 9px; display: grid; place-items: center; background: var(--raised); font-weight: 700; }
-  .title { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
-  .h { font-weight: 700; font-size: 16px; }
-  .title .mono { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .actions { margin-left: auto; display: flex; gap: 10px; }
 
   .body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 340px; }
   .main { min-width: 0; min-height: 0; overflow: auto; padding: 16px 22px; display: flex; flex-direction: column; gap: 12px; }
   aside { min-height: 0; overflow: auto; border-left: 1px solid var(--line); padding: 16px; }
 
-  .table { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden; }
+  .table { border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
   .tr { display: grid; grid-template-columns: minmax(0, 1.6fr) 170px 120px 50px 30px; gap: 12px; align-items: center; padding: 0 14px; min-height: 44px; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
-  .tr.head { min-height: 34px; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); background: var(--card); }
+  .tr.head { min-height: 34px; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--card); }
   .tr.off .pat { color: var(--faint); text-decoration: line-through; }
   .tr.add { grid-template-columns: minmax(0, 1.6fr) 170px 120px 80px; border-bottom: 0; padding: 10px 14px; background: var(--card); }
   .pat { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -263,10 +259,10 @@
   .switch span { width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: transform 0.12s; }
   .switch[aria-checked="true"] { background: var(--bone); }
   .switch[aria-checked="true"] span { background: var(--on-bone); transform: translateX(14px); }
-  .x { width: 26px; height: 26px; border: 0; border-radius: 7px; background: none; color: var(--faint); font-size: 17px; line-height: 1; }
+  .x { width: 26px; height: 26px; border: 0; border-radius: 4px; background: none; color: var(--faint); font-size: 17px; line-height: 1; }
   .x:hover { color: var(--unsure); background: var(--raised); }
 
-  section { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
+  section { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); }
   .hint { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
   .ask { display: flex; flex-direction: column; gap: 6px; padding: 10px 0; border-top: 1px solid var(--line-soft); }
   .row { display: flex; gap: 10px; align-items: center; min-width: 0; }
@@ -276,6 +272,6 @@
   .skip { margin-left: auto; flex: none; border: 0; background: none; padding: 2px 4px; font-size: 12px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
   .skip:hover { color: var(--text); }
   .choices { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
-  .choices button { height: 26px; padding: 0; border-radius: 7px; border: 1px solid var(--line-strong); background: none; font-size: 11.5px; color: var(--c, var(--muted)); }
+  .choices button { height: 26px; padding: 0; border-radius: 4px; border: 1px solid var(--line-strong); background: none; font-size: 11.5px; color: var(--c, var(--muted)); }
   .choices button:hover { background: var(--raised); border-color: var(--c, var(--faint)); }
 </style>

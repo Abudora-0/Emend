@@ -1,32 +1,4 @@
 @font-face {
-  font-family: "Onest";
-  font-weight: 400 700;
-  font-display: block;
-  src: url("./assets/fonts/onest-latin.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Onest";
-  font-weight: 400 700;
-  font-display: block;
-  src: url("./assets/fonts/onest-symbols.woff2") format("woff2");
-  unicode-range: U+0001-000C, U+000E-001F, U+007F-009F, U+20DD-20E0, U+20E2-20E4, U+2150-218F, U+2190, U+2192, U+2194-2199, U+21AF, U+21E6-21F0, U+21F3, U+2218-2219, U+2299, U+22C4-22C6, U+2300-243F, U+2440-245F, U+2460-24FF, U+25A0-27BF, U+2800-28FF, U+2921-2922, U+2981, U+29BF, U+29EB, U+2B00-2BFF, U+4DC0-4DFF, U+FFF9-FFFB;
-}
-@font-face {
-  font-family: "Azeret Mono";
-  font-weight: 400 500;
-  font-display: block;
-  src: url("./assets/fonts/azeret-mono-latin.woff2") format("woff2");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: "Azeret Mono";
-  font-weight: 400 500;
-  font-display: block;
-  src: url("./assets/fonts/azeret-mono-latin-ext.woff2") format("woff2");
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
-}
-@font-face {
   font-family: "Unbounded";
   font-weight: 600;
   font-display: block;
@@ -57,8 +29,9 @@
   --progress: #8ee3b4;
   --items: #c9a8f2;
   --unsure: #ff8a8a;
-  --sans: "Onest", "Segoe UI", sans-serif;
-  --mono: "Azeret Mono", Consolas, monospace;
+  --sans: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --display: "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  --mono: "Cascadia Mono", Consolas, monospace;
   --wordmark: "Unbounded", var(--sans);
 
   color-scheme: dark;
@@ -91,7 +64,7 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 /* Shared controls */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 10px;
-  height: 36px; padding: 0 16px; border-radius: 10px; font-weight: 600; font-size: 13px;
+  height: 36px; padding: 0 16px; border-radius: 6px; font-weight: 600; font-size: 13px;
   border: 1px solid var(--line-strong); background: transparent; color: var(--text-soft);
   white-space: nowrap; text-decoration: none;
 }
@@ -104,10 +77,18 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 
 .pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; font-family: var(--sans); }
 .chip-change { padding: 1px 7px; border-radius: 6px; font-family: var(--sans); font-size: 11px; font-weight: 600; background: var(--butter-wash); color: var(--butter); }
-.eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.08em; color: var(--muted); text-transform: uppercase; }
+.eyebrow { font-size: 13px; font-weight: 600; color: var(--text); }
+
+/* The header every screen opens with. */
+.sub { height: 64px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 24px; border-bottom: 1px solid var(--line); }
+.title { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.title > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.title > .muted, .title > .mono.muted { font-family: var(--sans); font-size: 12px; }
+.h { font-family: var(--display); font-weight: 600; font-size: 18px; }
+.beta { flex: none; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line-strong); font-size: 11.5px; color: var(--muted); }
 
 .field {
-  height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-strong);
+  height: 30px; padding: 0 10px; border-radius: 5px; border: 1px solid var(--line-strong);
   background: var(--well); color: var(--text); font-family: var(--mono); font-size: 12.5px; min-width: 0;
 }
 .field:hover { border-color: var(--faint); }
@@ -126,15 +107,15 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .check:disabled { opacity: 0.4; cursor: default; }
 
 /* Segmented choice, used for small sets of options. */
-.seg { display: flex; padding: 3px; border-radius: 10px; background: var(--well); border: 1px solid var(--line); }
-.seg button { min-width: 44px; border: 0; border-radius: 7px; padding: 5px 12px; font-family: var(--mono); font-size: 12px; background: transparent; color: var(--muted); }
+.seg { display: flex; padding: 3px; border-radius: 6px; background: var(--well); border: 1px solid var(--line); }
+.seg button { min-width: 44px; border: 0; border-radius: 4px; padding: 5px 12px; font-family: var(--mono); font-size: 12px; background: transparent; color: var(--muted); }
 .seg button:hover:not(.on) { color: var(--text); }
 .seg button.on { background: var(--bone); color: var(--on-bone); font-weight: 600; }
 .seg button:focus-visible { outline: 2px solid var(--bone); outline-offset: 1px; }
 
 /* Dropdown with a themed arrow; the open list follows color-scheme. */
 .select {
-  appearance: none; -webkit-appearance: none; width: 100%; height: 36px; padding: 0 32px 0 12px; border-radius: 10px;
+  appearance: none; -webkit-appearance: none; width: 100%; height: 36px; padding: 0 32px 0 12px; border-radius: 6px;
   border: 1px solid var(--line-strong); background-color: var(--card); color: var(--text); font-size: 13px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a93b5' stroke-width='1.6'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 12px center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -142,4 +123,4 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
 .select:hover { border-color: var(--faint); }
 .select:focus-visible { outline: none; border-color: var(--bone); box-shadow: 0 0 0 1px var(--bone); }
 .select option { background: var(--card); color: var(--text); }
-.select.small { height: 30px; font-size: 12.5px; border-radius: 8px; padding-left: 10px; }
+.select.small { height: 30px; font-size: 12.5px; border-radius: 5px; padding-left: 10px; }

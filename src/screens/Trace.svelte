@@ -1,6 +1,6 @@
 <script lang="ts">
+  import EngineLogo from "../lib/EngineLogo.svelte";
   import { api, errorText, type Effect, type TraceAtom, type TraceChoice, type TraceOut } from "../lib/api";
-  import { initial } from "../lib/format";
   import { app } from "../lib/store.svelte";
 
   let out = $state<TraceOut | null>(null);
@@ -102,11 +102,12 @@
 </script>
 
 <div class="sub">
-  <div class="tile">{initial(doc?.game.name ?? "?")}</div>
+  <EngineLogo engine={doc?.game.engine} name={doc?.game.name ?? "?"} />
   <div class="title">
     <span class="h">Trace</span>
     <span class="mono muted">{subtitle || "No save open"}</span>
   </div>
+  <span class="beta">Beta</span>
   <span class="pill first">Ren'Py first</span>
 </div>
 
@@ -188,7 +189,7 @@
     <div class="right">
       {#each out.groups as g (g.label)}
         <section class="card route">
-          <div class="rhead"><span class="mono muted">LABEL</span><span class="gtitle">{humanize(g.label)}</span><span class="mono muted gname">{g.label}</span></div>
+          <div class="rhead"><span class="gtitle">{humanize(g.label)}</span><span class="mono muted gname">{g.label}</span></div>
           {#each g.menus as m, mi (mi)}
             <div class="menu" class:divided={mi > 0}>
               {#each m.choices as c, ci (ci)}
@@ -200,7 +201,7 @@
                     {#if all.length > 4}<span class="chip plain" title={all.slice(4).map((x) => x.text).join(", ")}>+{all.length - 4}</span>{/if}
                     {#if !all.length}<span class="chip plain">no change</span>{/if}
                   </span>
-                  <span class="bestmark">{c.best ? "BEST" : ""}</span>
+                  <span class="bestmark">{c.best ? "Best" : ""}</span>
                 </div>
               {/each}
             </div>
@@ -239,11 +240,6 @@
 {/if}
 
 <style>
-  .sub { height: 56px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 22px; border-bottom: 1px solid var(--line); }
-  .tile { width: 34px; height: 34px; flex: none; border-radius: 9px; display: grid; place-items: center; background: var(--raised); font-weight: 700; }
-  .title { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
-  .h { font-weight: 700; font-size: 16px; }
-  .title .mono { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .first { margin-left: auto; flex: none; border: 1px solid var(--line-strong); color: var(--muted); font-size: 11.5px; }
   .empty { margin: auto; max-width: 480px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
   .empty p { margin: 0; line-height: 1.5; }
@@ -253,7 +249,7 @@
   .body { flex: 1; min-height: 0; display: flex; gap: 20px; padding: 20px 22px; }
   .left { width: 320px; flex: none; display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow: auto; }
   .right { flex: 1; min-width: 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 12px; padding-right: 4px; }
-  .card { padding: 16px 18px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+  .card { padding: 16px 18px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
   .card.note { padding: 14px 18px; font-size: 13px; line-height: 1.5; color: var(--text-soft); display: block; }
   .goalpick { width: 100%; }
   .atoms { display: flex; flex-direction: column; }
@@ -280,7 +276,7 @@
   .gtitle { font-weight: 600; font-size: 14.5px; }
   .gname { margin-left: auto; font-size: 11px; }
   .menu.divided { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line-soft); }
-  .choice { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-radius: 9px; }
+  .choice { display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-radius: 5px; }
   .choice.best { background: var(--raised); box-shadow: inset 3px 0 0 var(--bone); }
   .ctext { flex: 1; min-width: 0; font-size: 13.5px; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 62%; }
@@ -294,7 +290,7 @@
   .foot { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .gain .big { font-size: 20px; }
   .sure { margin: 0; padding-left: 18px; font-size: 12.5px; line-height: 1.7; color: var(--text-soft); }
-  .shield { margin-top: 4px; padding: 10px 12px; border-radius: 10px; background: var(--well); display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
+  .shield { margin-top: 4px; padding: 10px 12px; border-radius: 6px; background: var(--well); display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--muted); }
   .shield b { color: var(--progress); font-weight: 600; }
   .code { font-family: var(--mono); font-size: 12px; padding: 1px 5px; border-radius: 5px; background: var(--well); color: var(--text); }
 </style>

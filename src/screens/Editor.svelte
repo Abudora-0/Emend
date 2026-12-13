@@ -1,7 +1,8 @@
 <script lang="ts">
+  import EngineLogo from "../lib/EngineLogo.svelte";
   import { onMount } from "svelte";
   import { api, type Kind, type Lens, type SaveEntry, type Variable } from "../lib/api";
-  import { initial, LENS, LENS_ORDER, type LensFilter } from "../lib/format";
+  import { LENS, LENS_ORDER, type LensFilter } from "../lib/format";
   import { app } from "../lib/store.svelte";
   import LensCards from "./LensCards.svelte";
   import SidePanel from "./SidePanel.svelte";
@@ -118,7 +119,7 @@
   </div>
 {:else}
   <div class="sub">
-    <div class="tile">{initial(doc.game.name)}</div>
+    <EngineLogo engine={doc.game.engine} name={doc.game.name} />
     <div class="title">
       <span class="h">{doc.game.name}</span>
       <span class="mono muted">
@@ -166,7 +167,7 @@
         <span style:width="{pct(counts.str)}%" style:background="#2C3350"></span>
         <span class="rest"></span>
       </div>
-      <div class="legend mono">
+      <div class="legend">
         <span>integers {counts.int}</span><span>booleans {counts.bool}</span><span>strings {counts.str}</span><span>other {counts.other}</span>
         <span class="right">every variable in the save is listed</span>
       </div>
@@ -201,38 +202,32 @@
   .empty { margin: auto; text-align: center; display: flex; flex-direction: column; gap: 6px; align-items: center; }
   .empty p { margin: 0; }
   .empty .btn { margin-top: 12px; }
-  .sub { height: 56px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 22px; border-bottom: 1px solid var(--line); }
-  .tile { width: 34px; height: 34px; flex: none; border-radius: 10px; background: linear-gradient(135deg, #343c5e, #232943); border: 1px solid #3c4568; display: grid; place-items: center; font-weight: 700; font-size: 15px; color: var(--text-soft); }
-  .title { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; max-width: 300px; flex-shrink: 0; }
-  .title span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .h { font-weight: 700; font-size: 16px; }
-  .title .mono { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .slots { display: flex; gap: 4px; margin-left: 8px; min-width: 0; overflow: hidden; }
-  .slot { flex: none; min-width: 28px; max-width: 120px; height: 28px; padding: 0 7px; border-radius: 8px; font-family: var(--mono); font-size: 12px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); border: 1px solid var(--line); background: none; }
+  .slot { flex: none; min-width: 28px; max-width: 120px; height: 28px; padding: 0 7px; border-radius: 5px; font-family: var(--mono); font-size: 12px; line-height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); border: 1px solid var(--line); background: none; }
   .slot.more { border-style: dashed; }
   .slot:hover { color: var(--text); border-color: var(--line-strong); }
   .slot.on { color: var(--bone); border-color: var(--bone); background: rgba(236, 232, 220, 0.1); font-weight: 500; }
   .ro { color: var(--butter); background: var(--butter-wash); }
-  .toggle { margin-left: auto; display: flex; padding: 3px; border-radius: 11px; background: var(--well); border: 1px solid var(--line); }
-  .toggle button { border: 0; border-radius: 8px; padding: 6px 18px; font-weight: 600; font-size: 13px; background: transparent; color: var(--muted); }
+  .toggle { margin-left: auto; display: flex; padding: 3px; border-radius: 7px; background: var(--well); border: 1px solid var(--line); }
+  .toggle button { border: 0; border-radius: 5px; padding: 6px 18px; font-weight: 600; font-size: 13px; background: transparent; color: var(--muted); }
   .toggle button:hover:not(.on) { color: var(--text); }
   .toggle button.on { background: var(--bone); color: var(--on-bone); }
   .strip { height: 124px; flex: none; padding: 14px 22px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; justify-content: space-between; }
   .strip.smart { padding: 12px 22px; }
   .chips { display: flex; gap: 8px; }
-  .chips button { padding: 6px 14px; border-radius: 9px; font-size: 12.5px; font-weight: 500; border: 0; background: var(--plan); color: var(--text-soft); }
+  .chips button { padding: 6px 14px; border-radius: 5px; font-size: 12.5px; font-weight: 500; border: 0; background: var(--plan); color: var(--text-soft); }
   .chips button:hover:not(.on) { background: var(--raised); }
   .chips button.on { background: var(--bone); color: var(--on-bone); }
   .chips .mono { font-size: 11px; opacity: 0.7; margin-left: 4px; }
   .typebar { display: flex; height: 10px; border-radius: 3px; overflow: hidden; gap: 2px; }
   .typebar .rest { flex: 1; background: #2a3050; }
-  .legend { display: flex; gap: 18px; font-size: 11px; color: var(--muted); }
+  .legend { display: flex; gap: 18px; font-size: 12px; color: var(--muted); }
   .right { margin-left: auto; }
   .work { flex: 1; min-height: 0; display: flex; }
   .tablecol { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  footer { height: 30px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 22px; border-top: 1px solid var(--line); background: var(--well); font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  footer { height: 30px; flex: none; display: flex; align-items: center; gap: 18px; padding: 0 22px; border-top: 1px solid var(--line); background: var(--well); font-size: 12px; color: var(--muted); }
   .minor { display: flex; gap: 6px; align-items: center; }
-  .minor button { border: 0; background: none; color: var(--muted); font-family: var(--mono); font-size: 11px; padding: 2px 6px; border-radius: 5px; }
+  .minor button { border: 0; background: none; color: var(--muted); font-size: 12px; padding: 2px 6px; border-radius: 5px; }
   .minor button:hover { color: var(--text); }
   .minor button.on { background: var(--raised); color: var(--text); }
   .noise { display: flex; gap: 6px; align-items: center; cursor: pointer; margin-left: 6px; }

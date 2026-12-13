@@ -7,7 +7,7 @@ export type Layer = "Profile" | "GameNames" | "NameTokens" | "ValueShape" | "Gro
 export interface SaveEntry { path: string; file_name: string; slot: string; modified: number; size: number }
 export interface Game { name: string; engine: string; save_dir: string; game_dir: string | null; saves: SaveEntry[]; last_played: number }
 export interface Label { name: string; note: string; modified: number }
-export interface LibraryOut { labels: Record<string, Label>; games: Game[]; folders: string[]; backup_count: number; backup_bytes: number; backup_keep: number; start_mode: ViewMode; last_save: string | null }
+export interface LibraryOut { labels: Record<string, Label>; games: Game[]; removed: Game[]; folders: string[]; backup_count: number; backup_bytes: number; backup_keep: number; start_mode: ViewMode; last_save: string | null }
 export interface Health { status: "healthy" | "readonly" | "unsupported"; detail: string | null; engine: string | null; thumbnail: string | null }
 export interface Reason { layer: Layer; lens: Lens; text: string }
 export interface Origin { file: string; start: number; end: number }
@@ -93,6 +93,7 @@ export const api = {
   library: () => invoke<LibraryOut>("library"),
   addFolder: (path: string) => invoke<LibraryOut>("add_folder", { path }),
   removeFolder: (path: string) => invoke<LibraryOut>("remove_folder", { path }),
+  setRemoved: (saveDir: string, removed: boolean) => invoke<LibraryOut>("set_removed", { saveDir, removed }),
   saveHealth: (path: string) => invoke<Health>("save_health", { path }),
   openSave: (path: string) => invoke<OpenOut>("open_save", { path }),
   closeSave: (session: number) => invoke<void>("close_save", { session }),

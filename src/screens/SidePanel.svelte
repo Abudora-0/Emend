@@ -157,7 +157,7 @@
   .tabs button.on { color: var(--text); box-shadow: inset 0 -2px 0 var(--bone); }
   .pane { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 20px 8px; }
   .hint { font-size: 12.5px; line-height: 1.55; margin: 0; }
-  .note { padding: 10px 12px; border-radius: 10px; font-size: 12px; line-height: 1.5; margin-bottom: 14px; }
+  .note { padding: 10px 12px; border-radius: 6px; font-size: 12px; line-height: 1.5; margin-bottom: 14px; }
   .note.warn { background: var(--butter-wash); color: var(--butter); }
   .timeline { list-style: none; margin: 0; padding: 0; position: relative; }
   .timeline::before { content: ""; position: absolute; left: 5px; top: 8px; bottom: 24px; width: 2px; background: var(--line-strong); }
@@ -186,10 +186,10 @@
   .hist > span:first-child { flex: 1; }
   .hist .btn { height: 26px; padding: 0 10px; }
   .foot { flex: none; padding: 0 20px 18px; display: flex; flex-direction: column; gap: 12px; }
-  .plan { padding: 12px 14px; border-radius: 12px; background: var(--plan); border: 1px solid var(--line); font-size: 12px; line-height: 1.7; color: var(--text-soft); }
+  .plan { padding: 12px 14px; border-radius: 8px; background: var(--plan); border: 1px solid var(--line); font-size: 12px; line-height: 1.7; color: var(--text-soft); }
   .plan div { display: flex; justify-content: space-between; gap: 10px; }
   .plan .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ok { color: var(--progress); }
   .bad { color: var(--unsure); }
-  .write { height: 50px; border-radius: 13px; font-size: 15px; font-weight: 700; }
+  .write { height: 50px; border-radius: 6px; font-size: 15px; font-weight: 700; }
 </style>

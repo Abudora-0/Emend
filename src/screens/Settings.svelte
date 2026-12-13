@@ -5,6 +5,7 @@
   import { bytes } from "../lib/format";
   import { app } from "../lib/store.svelte";
   import Wordmark from "../lib/Wordmark.svelte";
+  import EngineLogo from "../lib/EngineLogo.svelte";
 
   let about = $state<About | null>(null);
 
@@ -47,6 +48,14 @@
   async function removeFolder(f: string) {
     try {
       app.library = await api.removeFolder(f);
+    } catch (e) {
+      app.notify("error", errorText(e));
+    }
+  }
+
+  async function restore(saveDir: string) {
+    try {
+      app.library = await api.setRemoved(saveDir, false);
     } catch (e) {
       app.notify("error", errorText(e));
     }
@@ -119,6 +128,23 @@
       <div><button class="btn small" onclick={addFolder}>Add folder</button></div>
     </section>
 
+    {#if lib?.removed.length}
+      <section>
+        <div class="eyebrow">Removed from the library</div>
+        <p class="hint">Their saves are still on disk. Restore one to see it again.</p>
+        {#each lib.removed as g (g.save_dir)}
+          <div class="row">
+            <EngineLogo engine={g.engine} name={g.name} size={30} />
+            <div class="grow">
+              <div class="label">{g.name}</div>
+              <div class="path mono">{g.save_dir}</div>
+            </div>
+            <button class="btn small" aria-label="Restore {g.name}" onclick={() => restore(g.save_dir)}>Restore</button>
+          </div>
+        {/each}
+      </section>
+    {/if}
+
     <section>
       <div class="eyebrow">Ren'Py signing</div>
       {#if !about}
@@ -169,13 +195,9 @@
 </div>
 
 <style>
-  .sub { height: 56px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 22px; border-bottom: 1px solid var(--line); }
-  .title { display: flex; flex-direction: column; line-height: 1.25; }
-  .h { font-weight: 700; font-size: 16px; }
-  .title .mono { font-size: 11px; }
   .body { flex: 1; min-height: 0; overflow: auto; padding: 20px 22px; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 18px; align-items: start; }
   .col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
-  section { display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
+  section { display: flex; flex-direction: column; gap: 12px; padding: 18px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); }
   .row { display: flex; align-items: center; gap: 14px; }
   .grow { flex: 1; min-width: 0; }
   .label { font-size: 13.5px; font-weight: 600; }

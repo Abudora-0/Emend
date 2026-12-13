@@ -133,9 +133,9 @@
 <div class="grid" role="grid" aria-rowcount={sorted.length} aria-readonly={readOnly}>
   <div class="row head" role="row" style:grid-template-columns={cols}>
     {#if smart}
-      {#each ["NAME", "VALUE", "LENS", "CONFIDENCE", "WHY"] as h (h)}<span role="columnheader">{h}</span>{/each}
+      {#each ["Name", "Value", "Lens", "Confidence", "Why"] as h (h)}<span role="columnheader">{h}</span>{/each}
     {:else}
-      {#each [["name", "NAME"], ["kind", "TYPE"], ["text", "VALUE"], ["path", "PATH"]] as [k, h] (k)}
+      {#each [["name", "Name"], ["kind", "Type"], ["text", "Value"], ["path", "Path"]] as [k, h] (k)}
         <button
           role="columnheader"
           aria-sort={sortKey === k ? (sortDir > 0 ? "ascending" : "descending") : "none"}
@@ -227,7 +227,7 @@
   .viewport .row.sel:hover { background: var(--raised); }
   .row.edited { box-shadow: inset 3px 0 0 var(--butter); background: var(--butter-wash); }
   .row:focus-visible { outline: 2px solid var(--bone); outline-offset: -2px; border-radius: 0; }
-  .head { flex: none; background: var(--panel); border-bottom-color: var(--line); font-family: var(--sans); font-size: 11px; font-weight: 600; letter-spacing: 0.07em; color: var(--muted); }
+  .head { flex: none; background: var(--panel); border-bottom-color: var(--line); font-family: var(--sans); font-size: 12px; font-weight: 600; color: var(--muted); }
   .head button { all: unset; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; justify-self: start; border-radius: 4px; }
   .head button:hover { color: var(--text); }
   .head button:focus-visible { outline: 2px solid var(--bone); outline-offset: 2px; }

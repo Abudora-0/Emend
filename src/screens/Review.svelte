@@ -1,8 +1,9 @@
 <script lang="ts">
+  import EngineLogo from "../lib/EngineLogo.svelte";
   import { onMount } from "svelte";
   import { save as saveDialog } from "@tauri-apps/plugin-dialog";
   import { api, errorText } from "../lib/api";
-  import { bytes, initial, KIND_LABEL, LENS } from "../lib/format";
+  import { bytes, KIND_LABEL, LENS } from "../lib/format";
   import { app } from "../lib/store.svelte";
 
   let mode = $state<"overwrite" | "copy">("overwrite");
@@ -86,7 +87,7 @@
 <svelte:window onkeydown={onKey} />
 
 <div class="sub">
-  <div class="tile">{initial(doc.game.name)}</div>
+  <EngineLogo engine={doc.game.engine} name={doc.game.name} />
   <div class="title">
     <span class="h">Review changes</span>
     <span class="mono muted">{doc.game.name} / {doc.slot}</span>
@@ -192,29 +193,24 @@
 </div>
 
 <style>
-  .sub { height: 56px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 22px; border-bottom: 1px solid var(--line); }
-  .tile { width: 34px; height: 34px; flex: none; border-radius: 10px; background: linear-gradient(135deg, #343c5e, #232943); border: 1px solid #3c4568; display: grid; place-items: center; font-weight: 700; font-size: 15px; color: var(--text-soft); }
-  .title { display: flex; flex-direction: column; line-height: 1.25; }
-  .h { font-weight: 700; font-size: 16px; }
-  .title .mono { font-size: 11px; }
   .count { margin-left: auto; color: var(--butter); background: var(--butter-wash); }
   .body { flex: 1; min-height: 0; padding: 20px 22px; display: flex; gap: 22px; }
   .list { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; padding-right: 4px; }
-  .card { display: flex; gap: 16px; align-items: flex-start; padding: 16px 20px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+  .card { display: flex; gap: 16px; align-items: flex-start; padding: 16px 20px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
   .card .check { margin-top: 2px; }
   .card.off { opacity: 0.55; }
   .grow { flex: 1; min-width: 0; }
   .head { display: flex; align-items: center; gap: 10px; min-width: 0; }
   .name { font-size: 14px; font-weight: 500; }
   .path { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .diff { margin-top: 10px; border-radius: 10px; background: var(--well); padding: 10px 14px; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+  .diff { margin-top: 10px; border-radius: 6px; background: var(--well); padding: 10px 14px; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
   .minus { color: var(--muted); }
   .plus { color: var(--butter); }
   .why { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
   .small { font-size: 12.5px; }
-  .note { padding: 10px 14px; border-radius: 12px; background: var(--butter-wash); color: var(--butter); font-size: 12.5px; line-height: 1.5; }
+  .note { padding: 10px 14px; border-radius: 8px; background: var(--butter-wash); color: var(--butter); font-size: 12.5px; line-height: 1.5; }
   .side { width: 400px; flex: none; display: flex; flex-direction: column; gap: 14px; }
-  .checks { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
+  .checks { padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; }
   .item { display: flex; gap: 12px; align-items: flex-start; }
   .dot { margin-top: 4px; width: 10px; height: 10px; flex: none; border-radius: 50%; }
   .dot.ok { background: var(--progress); }
@@ -223,14 +219,14 @@
   .t { display: block; font-weight: 600; font-size: 13.5px; }
   .d { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
   .targets { display: flex; flex-direction: column; gap: 8px; }
-  .target { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line-strong); background: transparent; text-align: left; color: var(--text); }
+  .target { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-radius: 8px; border: 1px solid var(--line-strong); background: transparent; text-align: left; color: var(--text); }
   .target:hover:not(.on) { background: var(--card); }
   .target.on { border-color: var(--bone); background: var(--raised); }
   .radio { margin-top: 2px; width: 16px; height: 16px; flex: none; border-radius: 50%; border: 2px solid var(--muted); display: grid; place-items: center; }
   .radio span { width: 6px; height: 6px; border-radius: 50%; }
   .target.on .radio { border-color: var(--bone); }
   .target.on .radio span { background: var(--bone); }
-  .fail { padding: 10px 14px; border-radius: 12px; background: #2a1d2a; border: 1px solid #44303f; color: #ffd0d0; font-size: 12.5px; line-height: 1.5; }
+  .fail { padding: 10px 14px; border-radius: 8px; background: #2a1d2a; border: 1px solid #44303f; color: #ffd0d0; font-size: 12.5px; line-height: 1.5; }
   .go { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
   .big { height: 50px; font-size: 15px; }
 </style>

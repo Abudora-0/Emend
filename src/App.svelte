@@ -5,6 +5,7 @@
   import { api, errorText } from "./lib/api";
   import { app } from "./lib/store.svelte";
   import TopBar from "./lib/TopBar.svelte";
+  import Rail from "./lib/Rail.svelte";
   import Library from "./screens/Library.svelte";
   import Editor from "./screens/Editor.svelte";
   import Review from "./screens/Review.svelte";
@@ -69,11 +70,13 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="shell" class:dragging>
+<div class="shell">
   <TopBar bind:searchInput />
+  <div class="window">
+  <Rail />
   <main>
     {#if app.screen === "library"}
-      <Library {dragging} />
+      <Library />
     {:else if app.screen === "editor"}
       <Editor />
     {:else if app.screen === "review"}
@@ -92,6 +95,10 @@
       <Settings />
     {/if}
   </main>
+  </div>
+  {#if dragging}
+    <div class="drop" aria-hidden="true"><span>Drop a save file or a game folder</span></div>
+  {/if}
   {#if app.toast}
     <div class="toast {app.toast.kind}" role="status">
       <span>{app.toast.text}</span>
@@ -103,8 +110,10 @@
 
 <style>
   .shell { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
-  main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-  .toast { position: fixed; left: 50%; bottom: 46px; transform: translateX(-50%); max-width: 720px; display: flex; gap: 14px; align-items: center; padding: 10px 12px 10px 16px; border-radius: 12px; background: var(--raised); border: 1px solid var(--line-strong); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); font-size: 13px; z-index: 50; }
+  .window { flex: 1; min-height: 0; display: flex; }
+  main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .drop { position: fixed; inset: 10px; display: grid; place-items: center; border: 2px dashed var(--bone); border-radius: 12px; background: rgba(17, 20, 42, 0.88); font-family: var(--display); font-size: 20px; font-weight: 600; z-index: 60; pointer-events: none; }
+  .toast { position: fixed; left: 50%; bottom: 46px; transform: translateX(-50%); max-width: 720px; display: flex; gap: 14px; align-items: center; padding: 10px 12px 10px 16px; border-radius: 8px; background: var(--raised); border: 1px solid var(--line-strong); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); font-size: 13px; z-index: 50; }
   .toast.ok { border-color: #2f5a4a; }
   .toast.error { border-color: #6a3a45; color: #ffd0d0; }
   .toast button { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; padding: 2px 6px; border-radius: 6px; }

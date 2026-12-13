@@ -38,7 +38,7 @@
 
 <style>
   .scrim { position: fixed; inset: 0; background: rgba(10, 12, 24, 0.6); display: grid; place-items: center; z-index: 60; }
-  .dialog { width: 440px; display: flex; flex-direction: column; gap: 10px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 16px; padding: 20px 22px 18px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45); }
+  .dialog { width: 440px; display: flex; flex-direction: column; gap: 10px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; padding: 20px 22px 18px; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45); }
   .h { font-weight: 700; font-size: 16px; }
   p { margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--text-soft); }
   .actions { margin-top: 8px; display: flex; justify-content: flex-end; gap: 10px; }

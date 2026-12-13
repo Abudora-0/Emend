@@ -117,7 +117,7 @@
 
 <style>
   .cards { display: flex; height: 100%; gap: 10px; }
-  .card { flex: 1; min-width: 0; padding: 10px 14px; display: flex; flex-direction: column; justify-content: space-between; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 12px; color: var(--text); }
+  .card { flex: 1; min-width: 0; padding: 10px 14px; display: flex; flex-direction: column; justify-content: space-between; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 8px; color: var(--text); }
   .card:hover { border-color: var(--line-strong); }
   .card.on { background: var(--raised); border-color: var(--bone); }
   .top { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; }

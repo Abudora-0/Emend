@@ -1,4 +1,4 @@
-import { api, errorText, type LibraryOut, type OpenOut, type Variable, type ViewMode } from "./api";
+import { api, errorText, type Game, type LibraryOut, type OpenOut, type Variable, type ViewMode } from "./api";
 
 export type Screen = "library" | "editor" | "review" | "dowse" | "fix" | "trace" | "mods" | "profile" | "settings";
 
@@ -122,6 +122,16 @@ class AppState {
     } catch (e) {
       this.notify("error", errorText(e));
       return false;
+    }
+  }
+
+  /** Takes a game out of the library. Settings brings it back. */
+  async removeGame(g: Game) {
+    try {
+      this.library = await api.setRemoved(g.save_dir, true);
+      this.notify("ok", `Removed ${g.name} from the library. Its files are untouched; restore it in Settings.`);
+    } catch (e) {
+      this.notify("error", errorText(e));
     }
   }
 

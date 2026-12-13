@@ -1,7 +1,8 @@
 <script lang="ts">
+  import EngineLogo from "../lib/EngineLogo.svelte";
+  import GamePicker from "../lib/GamePicker.svelte";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import { api, errorText, type Finding, type FixSave, type FixScan, type Game, type LoadFix, type LoadIssue } from "../lib/api";
-  import { initial } from "../lib/format";
   import { app } from "../lib/store.svelte";
 
   type Tone = "auto" | "choice" | "harmless";
@@ -197,16 +198,15 @@
 </script>
 
 <div class="sub">
-  <div class="tile">{initial(game?.name ?? "?")}</div>
+  <EngineLogo engine={game?.engine} name={game?.name ?? "?"} />
   <div class="title">
     <span class="h">Save Fix</span>
     <span class="mono muted">{subtitle}</span>
   </div>
+  <span class="beta">Beta</span>
   <span class="pill first">Ren'Py first</span>
   {#if games.length}
-    <select class="select pickgame" value={gameDir} onchange={(e) => (gameDir = e.currentTarget.value)} aria-label="Game">
-      {#each games as g (g.save_dir)}<option value={g.save_dir}>{g.name}</option>{/each}
-    </select>
+    <div class="pickgame"><GamePicker {games} value={gameDir} pick={(dir) => (gameDir = dir)} /></div>
   {/if}
   <button class="btn small opengame" onclick={openGame}>Open a game folder</button>
 </div>
@@ -236,7 +236,7 @@
         {@const work = s.findings.filter(needsWork).length}
         <button class="save" class:on={s.path === selected} aria-current={s.path === selected ? "true" : undefined} onclick={() => { selected = s.path; written = null; }}>
           <span class="name">{s.slot}</span>
-          <span class="mono muted small" class:old={s.version && gameVersion && s.version !== gameVersion}>{versionNote(s)}</span>
+          <span class="muted small" class:old={s.version && gameVersion && s.version !== gameVersion}>{versionNote(s)}</span>
           <span class="state" class:bad={work || s.error} class:ok={!foreign && !s.findings.length && !s.error}>
             {s.error ? "cannot read" : foreign ? "not checked" : s.findings.length ? plural(s.findings.length, "finding", "findings") : "healthy"}
           </span>
@@ -247,7 +247,7 @@
     <div class="main">
       {#if scan?.game_dir}
         <div class="against">
-          <span class="mono muted">Compared with {scan.game_dir}</span>
+          <span class="muted small">Compared with {scan.game_dir}</span>
           <button class="link" onclick={locate}>Change install folder</button>
           {#if scan.chosen}<button class="link" onclick={resetFolder}>Reset</button>{/if}
         </div>
@@ -367,7 +367,7 @@
           <span><b>{counts.all}</b> {counts.all === 1 ? "finding" : "findings"}</span>
           <span><b>{counts.auto}</b> {counts.auto === 1 ? "fixes itself" : "fix themselves"}</span>
           <span><b>{counts.choice}</b> {counts.choice === 1 ? "needs you" : "need you"}</span>
-          <span class="read mono muted">
+          <span class="read muted">
             {loading ? "Reading the script..." : `Read ${plural(scan?.files ?? 0, "script file", "script files")} from the game folder`}{#if scan?.unreadable}, {scan.unreadable} unreadable{/if}
           </span>
           <button class="link" onclick={() => gameDir && load(gameDir, true)} disabled={loading}>Read again</button>
@@ -483,17 +483,12 @@
 {/if}
 
 <style>
-  .sub { height: 56px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 22px; border-bottom: 1px solid var(--line); }
-  .tile { width: 34px; height: 34px; flex: none; border-radius: 9px; display: grid; place-items: center; background: var(--raised); font-weight: 700; }
-  .title { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
-  .h { font-weight: 700; font-size: 16px; }
-  .title .mono { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .first { flex: none; border: 1px solid var(--line-strong); color: var(--muted); font-size: 11.5px; }
   .pickgame { margin-left: auto; width: 260px; flex: none; }
   .opengame { flex: none; }
   .first + .opengame { margin-left: auto; }
   .against { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 11.5px; }
-  .against .mono { overflow-wrap: anywhere; }
+  .against .muted { overflow-wrap: anywhere; }
   .empty { margin: auto; max-width: 480px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
   .empty p { margin: 0; line-height: 1.5; }
   .empty .btn { margin-top: 8px; }
@@ -501,7 +496,7 @@
   .body { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr) 320px; }
   .saves { min-height: 0; overflow: auto; border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 6px; }
   .saves .eyebrow { padding: 0 6px 4px; }
-  .save { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 9px 10px; border-radius: 10px; border: 1px solid transparent; background: none; text-align: left; }
+  .save { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 9px 10px; border-radius: 6px; border: 1px solid transparent; background: none; text-align: left; }
   .save:hover { background: var(--card); }
   .save.on { background: var(--card); border-color: var(--line-strong); }
   .save .name { font-weight: 600; font-size: 13.5px; }
@@ -518,7 +513,7 @@
   .link { border: 0; background: none; padding: 0; font-size: 12.5px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
   .link:hover:not(:disabled) { color: var(--text); }
 
-  .card { padding: 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+  .card { padding: 16px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
   .card p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-soft); }
   .head { display: flex; align-items: center; gap: 10px; }
   .ftitle { font-weight: 700; font-size: 14px; }
@@ -537,10 +532,10 @@
   .msg.error { color: #ffd0d0; }
 
   aside { min-height: 0; overflow: auto; border-left: 1px solid var(--line); padding: 16px; }
-  section { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
+  section { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); }
   .step { display: flex; gap: 8px; font-size: 13px; line-height: 1.5; color: var(--text-soft); }
   .tick { color: var(--progress); }
-  .exp { padding: 10px 12px; border-radius: 10px; background: var(--well); font-size: 12px; line-height: 1.5; color: var(--muted); }
+  .exp { padding: 10px 12px; border-radius: 6px; background: var(--well); font-size: 12px; line-height: 1.5; color: var(--muted); }
   .exp b { color: var(--money); }
   .done { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--progress); }
 </style>

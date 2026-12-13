@@ -1,4 +1,5 @@
 <script lang="ts">
+  import GamePicker from "../lib/GamePicker.svelte";
   import { api, errorText, type DowseOut, type DowseRow, type Game, type SaveEntry } from "../lib/api";
   import { delta, grouped, LENS, LENS_ORDER, when } from "../lib/format";
   import { app } from "../lib/store.svelte";
@@ -148,12 +149,10 @@
   <div class="body">
     <div class="main">
       <div class="pick">
-        <label class="game">
+        <div class="game">
           <span class="eyebrow">Game</span>
-          <select class="select" value={gameDir} onchange={(e) => pickGame(e.currentTarget.value)}>
-            {#each games as g (g.save_dir)}<option value={g.save_dir}>{g.name}</option>{/each}
-          </select>
-        </label>
+          <GamePicker {games} value={gameDir} pick={pickGame} align="left" />
+        </div>
         <label>
           <span class="eyebrow">Before</span>
           <select class="select" bind:value={beforePath}>
@@ -263,10 +262,6 @@
 {/if}
 
 <style>
-  .sub { height: 56px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 22px; border-bottom: 1px solid var(--line); }
-  .title { display: flex; flex-direction: column; line-height: 1.25; }
-  .h { font-weight: 700; font-size: 16px; }
-  .title .mono { font-size: 11px; }
   .open { margin-left: auto; }
   .empty { margin: auto; text-align: center; }
   .empty p { margin: 0 0 6px; }
@@ -277,8 +272,8 @@
 
   .pick { display: flex; align-items: flex-end; gap: 10px; }
   .pick label { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-  .pick .game { flex: 0.8; }
-  .swap { flex: none; width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--line-strong); background: none; color: var(--muted); font-size: 16px; }
+  .pick .game { flex: 0.8; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .swap { flex: none; width: 36px; height: 36px; border-radius: 6px; border: 1px solid var(--line-strong); background: none; color: var(--muted); font-size: 16px; }
   .swap:hover { color: var(--text); background: var(--raised); }
 
   .stats { display: flex; align-items: center; gap: 16px; min-height: 20px; font-size: 13px; color: var(--muted); }
@@ -286,10 +281,10 @@
   .link { margin-left: auto; border: 0; background: none; padding: 0; font-size: 12.5px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
   .link:hover { color: var(--text); }
 
-  .table { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow: hidden; }
+  .table { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
   .rows { flex: 1; min-height: 0; overflow: auto; }
   .tr { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 110px 110px; gap: 12px; align-items: center; padding: 0 14px; height: 36px; border-bottom: 1px solid var(--line-soft); font-size: 13px; cursor: default; }
-  .tr.head { height: 34px; flex: none; font-size: 11px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); background: var(--card); }
+  .tr.head { height: 34px; flex: none; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--card); }
   .rows .tr:hover { background: var(--card); }
   .rows .tr.on { background: var(--raised); }
   .name, .val { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -298,13 +293,13 @@
   .msg { margin: 0; padding: 16px 14px; font-size: 13px; color: var(--muted); }
   .msg.error { color: #ffd0d0; }
 
-  section { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); }
+  section { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); }
   .hint { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
   .vals { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .vals label { min-width: 0; display: flex; flex-direction: column; gap: 4px; }
   .vals .field { width: 100%; height: 34px; }
   .found { display: flex; flex-direction: column; gap: 6px; }
-  .hit { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); }
+  .hit { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 10px; border-radius: 5px; border: 1px solid var(--line); background: var(--panel); }
   .hit:hover { border-color: var(--line-strong); }
   .hit.on { border-color: var(--bone); }
   .hit-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 2px 0; border: 0; background: none; text-align: left; }

@@ -54,9 +54,16 @@ struct Config {
     /// Where each game is installed, by save folder, for Save Fix.
     game_dirs: HashMap<PathBuf, PathBuf>,
     labels: BTreeMap<PathBuf, Label>,
+    /// Save folders of games the user took out of the library.
+    hidden: BTreeSet<PathBuf>,
 }
 
 impl Config {
+    /// Brings back every removed game under `folder`.
+    fn unhide(&mut self, folder: &Path) {
+        self.hidden.retain(|dir| !dir.starts_with(folder));
+    }
+
     /// A blank name and note forget the label.
     fn set_label(&mut self, path: PathBuf, name: &str, note: &str, modified: u64) {
         let (name, note) = (name.trim().to_string(), note.trim().to_string());
@@ -70,7 +77,7 @@ impl Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { folders: Vec::new(), last_save: None, backup_keep: DEFAULT_KEEP, start_mode: "classic".into(), game_dirs: HashMap::new(), labels: BTreeMap::new() }
+        Config { folders: Vec::new(), last_save: None, backup_keep: DEFAULT_KEEP, start_mode: "classic".into(), game_dirs: HashMap::new(), labels: BTreeMap::new(), hidden: BTreeSet::new() }
     }
 }
 
@@ -109,6 +116,8 @@ impl AppState {
 #[derive(Serialize)]
 struct LibraryOut {
     games: Vec<Game>,
+    /// Games removed from the library that are still on disk.
+    removed: Vec<Game>,
     folders: Vec<PathBuf>,
     backup_count: usize,
     backup_bytes: u64,
@@ -126,8 +135,10 @@ fn mtime(path: &Path) -> u64 {
 fn library_out(state: &AppState) -> LibraryOut {
     let cfg = state.config.lock().unwrap();
     let backups = emend_safe::list_backups(&state.backups);
+    let (removed, games) = emend_library::scan(&cfg.folders).into_iter().partition(|g| cfg.hidden.contains(&g.save_dir));
     LibraryOut {
-        games: emend_library::scan(&cfg.folders),
+        games,
+        removed,
         folders: cfg.folders.clone(),
         backup_count: backups.len(),
         backup_bytes: backups.iter().map(|b| b.size).sum(),
@@ -147,6 +158,7 @@ async fn library(state: State<'_, AppState>) -> CmdResult<LibraryOut> {
 async fn add_folder(state: State<'_, AppState>, path: PathBuf) -> CmdResult<LibraryOut> {
     {
         let mut cfg = state.config.lock().unwrap();
+        cfg.unhide(&path);
         if !cfg.folders.contains(&path) {
             cfg.folders.push(path);
         }
@@ -160,6 +172,21 @@ async fn remove_folder(state: State<'_, AppState>, path: PathBuf) -> CmdResult<L
     {
         let mut cfg = state.config.lock().unwrap();
         cfg.folders.retain(|f| f != &path);
+        state.save_config(&cfg);
+    }
+    Ok(library_out(&state))
+}
+
+/// Takes a game out of the library, or puts it back. No file is touched.
+#[tauri::command]
+async fn set_removed(state: State<'_, AppState>, save_dir: PathBuf, removed: bool) -> CmdResult<LibraryOut> {
+    {
+        let mut cfg = state.config.lock().unwrap();
+        if removed {
+            cfg.hidden.insert(save_dir);
+        } else {
+            cfg.hidden.remove(&save_dir);
+        }
         state.save_config(&cfg);
     }
     Ok(library_out(&state))
@@ -1485,6 +1512,7 @@ async fn open_game(state: State<'_, AppState>, dir: PathBuf) -> CmdResult<PathBu
         Some(found.ok_or("No saves were found for that game. Save once in the game, or add the folder that holds its saves in Library.")?)
     };
     let mut cfg = state.config.lock().unwrap();
+    cfg.hidden.remove(shared.as_ref().unwrap_or(&own));
     let save_dir = match shared {
         Some(d) => {
             cfg.game_dirs.insert(d.clone(), root);
@@ -1601,6 +1629,7 @@ pub fn run() {
             library,
             add_folder,
             remove_folder,
+            set_removed,
             save_health,
             open_save,
             close_save,

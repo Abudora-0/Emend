@@ -43,6 +43,8 @@ The installer is not code signed yet, so SmartScreen may say "Windows protected 
 
 You open a save, either from the library of games Emend finds on disk or by dropping a file on the window. Emend parses it into one variable tree, shows it in the editor, and stages whatever you change. Nothing touches the file until you review the changes and confirm.
 
+The library marks each game with its engine. A game you no longer want listed can be taken out with **Remove from library**: no file is deleted, and Settings brings it back.
+
 A write goes through five steps:
 
 1. Emend checks that the file has not changed on disk since you opened it.
@@ -81,20 +83,20 @@ events are reported but not followed.
 
 ### Walkthrough (experimental, Ren'Py)
 
-The Mods tab can add one script, `game/zz_emend_walkthrough.rpy`, that writes a short note beside each choice in the game, such as `Mika affection +1`. The game reads its own script while you play, so an update needs no new copy. Captions, choice screens and what a choice does are left as they are, and the notes can be switched off from the menu. Removing the script puts the game back, and saves made with it still load.
+The Mods tab can add one script, `game/zz_emend_walkthrough.rpy`, that colours each choice in the game and writes a short note beside it, such as `Mika affection +1`. The game reads its own script while you play, so an update needs no new copy. What a choice does is left as it is. Removing the script puts the game back, and saves made with it still load.
 
-Under each choice the note can say:
+A choice is green when it helps, red when a value drops or a route or scene is missed, and yellow when it changes nothing that matters. The note can say:
 
 - what it changes, including changes made through a small shared label such as `call AffectionChange(mika)` or a method such as `mika.add_love(2)`. A choice that only talks is marked `no change`.
 - `opens Mika route` or `closes Mika route`, read from yes/no flags named for a romance or a rejection, including when passing over the only choice that opens one.
-- which replay scene it leads to or is needed for, for games that unlock a gallery with `renpy.end_replay()`.
-- how much of the story is its own: a separate path, its own scene, or a few different lines.
+- whose scene it leads to or is needed for, for games that unlock a gallery with `renpy.end_replay()`.
+- how much of the story is its own: a separate path, its own scene with a character, or a few different lines.
 
-A `Mods` button at the top right opens a menu to change numbers and yes/no flags, open every route (with undo), play any replay scene without unlocking it, and rename the main character. Changes are kept in saves made afterwards. These notes are read from the script alone, so a game that hides its logic in custom code can have gaps. Variable names are turned into readable ones from the game's characters and your profile rules, and you can correct any of them once.
+Notes sit beside the choices, or in one panel above or below them when there is no room, so they do not cover the text. A `Walkthrough` button at the top right opens a menu to change numbers and yes/no flags, open every route (with undo), rename the main character, and switch notes or colours off. Changes are kept in saves made afterwards. These notes are read from the script alone, so a game that hides its logic in custom code can have gaps. Variable names are turned into readable ones from the game's characters and your profile rules, and you can correct any of them once.
 
-### Gallery unlock (experimental)
+### Gallery unlock and lock (experimental)
 
-For **Ren'Py**, the Mods tab adds `game/zz_emend_gallery.rpy`. The engine's galleries, music rooms and replay buttons open, and screens that look like galleries treat every scene, picture and track as seen. Games that keep their own unlock records, with an `unlocked` property on a class, open too, except trophies and achievements. Emend shows how many of those the persistent data says are unlocked. The story still gets the true answer and nothing is written to your saves or persistent data. Galleries that check the game's own variables are listed with their conditions, so you can stage the values in the Editor.
+For **Ren'Py**, the Mods tab adds `game/zz_emend_gallery.rpy`. The game's gallery, music room and replay screens get two buttons. **Unlock all** shows every scene, picture and track, including in games that keep their own unlock records with an `unlocked` property on a class (trophies and achievements are left alone). **Lock unseen** shows only what you have reached by playing. Only what the screen draws changes: nothing is written to the game's records, and a scene watched while unlocked still counts as unseen. Galleries that check the game's own variables are listed with their conditions, so you can stage the values in the Editor.
 
 For **RPG Maker MV and MZ**, Emend reads the maps in the game's `data` folder that look like a recollection room and lists the switches and variables their scenes wait for. Stage what is missing in a save, review it and write it like any other edit, with a restore point.
 
@@ -180,3 +182,5 @@ site                    landing page, deployed to Vercel
 ## License
 
 [MIT](LICENSE)
+
+The Ren'Py, Unity and RPG Maker logos are trademarks of their owners (the Ren'Py project, Unity Technologies and Gotcha Gotcha Games). They are used only to show which engine a game runs on, and Emend is not affiliated with or endorsed by any of them. The Ren'Py and Unity marks come from [Simple Icons](https://simpleicons.org).

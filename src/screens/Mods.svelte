@@ -1,9 +1,10 @@
 <script lang="ts">
+  import EngineLogo from "../lib/EngineLogo.svelte";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import { api, errorText, type Game } from "../lib/api";
-  import { initial } from "../lib/format";
   import { app } from "../lib/store.svelte";
   import Gallery from "../lib/Gallery.svelte";
+  import GamePicker from "../lib/GamePicker.svelte";
   import ModFiles from "../lib/ModFiles.svelte";
   import Recollection from "../lib/Recollection.svelte";
   import Walkthrough from "../lib/Walkthrough.svelte";
@@ -62,11 +63,12 @@
 </script>
 
 <div class="sub">
-  <div class="tile">{initial(game?.name ?? "?")}</div>
+  <EngineLogo engine={game?.engine} name={game?.name ?? "?"} />
   <div class="title">
     <span class="h">Mods</span>
     <span class="mono muted">{game ? `${game.name} / ${game.engine}` : "No game"}</span>
   </div>
+  <span class="beta">Beta</span>
   {#if tools.length > 1}
     <div class="seg tools" role="group" aria-label="Tool">
       {#each tools as t (t)}
@@ -75,9 +77,7 @@
     </div>
   {/if}
   {#if games.length}
-    <select class="select pickgame" value={gameDir} onchange={(e) => (gameDir = e.currentTarget.value)} aria-label="Game">
-      {#each games as g (g.save_dir)}<option value={g.save_dir}>{g.name}</option>{/each}
-    </select>
+    <div class="pickgame"><GamePicker {games} value={gameDir} pick={(dir) => (gameDir = dir)} /></div>
   {/if}
   <button class="btn small opengame" onclick={openGame}>Open a game folder</button>
 </div>
@@ -99,19 +99,14 @@
 </div>
 
 <style>
-  .sub { height: 56px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 22px; border-bottom: 1px solid var(--line); }
-  .tile { width: 34px; height: 34px; flex: none; border-radius: 9px; display: grid; place-items: center; background: var(--raised); font-weight: 700; }
-  .title { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
-  .h { font-weight: 700; font-size: 16px; }
-  .title .mono { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .pickgame { margin-left: auto; width: 220px; flex: none; }
+  .pickgame { margin-left: auto; width: 250px; flex: none; }
   .opengame { flex: none; }
   .tools { flex: none; margin-left: 6px; }
   .body { flex: 1; min-height: 0; overflow: auto; padding: 18px 22px; }
   .column { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
 
   /* Shared by the tool panels. */
-  .column :global(.card) { padding: 16px; border-radius: 14px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+  .column :global(.card) { padding: 16px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
   .column :global(p) { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-soft); }
   .column :global(.head) { display: flex; align-items: center; gap: 10px; }
   .column :global(.ftitle) { font-weight: 700; font-size: 14px; }

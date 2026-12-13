@@ -1,10 +1,9 @@
 <script lang="ts">
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import { api, errorText, type Backup, type Game, type Health, type SaveEntry } from "../lib/api";
-  import { ago, bytes, initial, when } from "../lib/format";
+  import { ago, bytes, when } from "../lib/format";
   import { app } from "../lib/store.svelte";
-
-  let { dragging = false }: { dragging?: boolean } = $props();
+  import EngineLogo from "../lib/EngineLogo.svelte";
 
   let chosen = $state<string | null>(null);
   let health = $state<Record<string, Health | "loading">>({});
@@ -19,6 +18,10 @@
   const labels = $derived(app.library?.labels ?? {});
   const games = $derived(app.library?.games ?? []);
   const game = $derived<Game | undefined>(games.find((g) => g.save_dir === chosen) ?? games[0]);
+
+  let filter = $state("");
+  const shown = $derived(games.filter((g) => g.name.toLowerCase().includes(filter.trim().toLowerCase())));
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
   $effect(() => {
     for (const s of game?.saves ?? []) {
@@ -114,69 +117,49 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="sub">
-  <div class="title">
-    <span class="h">Library</span>
-    <span class="mono muted">games and saves found on this computer</span>
-  </div>
-  <div class="actions">
-    <button class="btn" onclick={addFolder}>Add folder</button>
-    <button class="btn primary" onclick={openFile}>Open a save file</button>
-  </div>
-</div>
-
-<div class="body">
-  <div class="drop" class:hot={dragging}>
-    <div class="grow">
-      <div class="drop-h">Drop a save file or a game folder here</div>
-      <div class="drop-p">Everything is read on this computer. Emend has no network access.</div>
+<div class="panes">
+  <section class="games" aria-label="Games">
+    <div class="games-h">
+      <span class="h">Library</span>
+      <span class="count">{plural(games.length, "game")}</span>
     </div>
-    <div class="engines">
-      <span>Ren'Py</span><span>RPG Maker MV/MZ</span><span>JSON</span>
-    </div>
-  </div>
-
-  <div class="cols">
-    <section class="games" aria-label="Games">
-      <div class="eyebrow">Games found {games.length}</div>
-      {#each games as g (g.save_dir)}
-        <button class="game" class:on={g === game} onclick={() => (chosen = g.save_dir)}>
-          <span class="tile">{initial(g.name)}</span>
+    <input class="field find" type="search" placeholder="Search games" aria-label="Search games" bind:value={filter} />
+    <div class="list">
+      {#each shown as g (g.save_dir)}
+        <button class="game" class:on={g === game} aria-current={g === game ? "true" : undefined} onclick={() => (chosen = g.save_dir)}>
+          <EngineLogo engine={g.engine} name={g.name} size={34} />
           <span class="meta">
             <span class="name">{g.name}</span>
-            <span class="muted small">{g.engine} / {g.saves.length} {g.saves.length === 1 ? "save" : "saves"} / {ago(g.last_played)}</span>
+            <span class="under">{plural(g.saves.length, "save")}, {ago(g.last_played)}</span>
           </span>
         </button>
       {:else}
-        <div class="empty">
-          <p>No games yet.</p>
-          <p class="muted">Ren'Py saves in %APPDATA%\RenPy show up here by themselves. For other games, add the game folder or drop it on this window.</p>
-        </div>
+        <p class="none">{games.length ? "No game has that name." : "No games yet."}</p>
       {/each}
-      {#if app.library?.folders.length}
-        <div class="folders">
-          <div class="eyebrow">Added folders</div>
-          {#each app.library.folders as f (f)}
-            <div class="folder">
-              <span class="mono" title={f}>{f}</span>
-              <button aria-label="Remove {f} from the library" onclick={async () => (app.library = await api.removeFolder(f))}>Remove</button>
-            </div>
-          {/each}
-        </div>
-      {/if}
-    </section>
+    </div>
+    <div class="commands">
+      <button class="btn" onclick={addFolder}>Add folder</button>
+      <button class="btn" onclick={openFile}>Open a file</button>
+    </div>
+  </section>
 
-    <section class="saves" aria-label="Saves">
-      <div class="saves-h">
-        <div class="eyebrow">Saves</div>
-        {#if game}<span class="mono muted path" title={game.save_dir}>{game.save_dir}</span>{/if}
+  <section class="detail" aria-label="Saves">
+    {#if game}
+      <div class="game-h">
+        <EngineLogo engine={game.engine} name={game.name} size={52} />
+        <div class="title">
+          <span class="big" title={game.name}>{game.name}</span>
+          <span class="about">{game.engine}, {plural(game.saves.length, "save")}, {ago(game.last_played)}</span>
+          <span class="path" title={game.save_dir}>{game.save_dir}</span>
+        </div>
+        <button class="btn small" title="Take this game out of the list. No file is deleted." onclick={() => app.removeGame(game)}>Remove from library</button>
       </div>
       <div class="table" role="table">
         <div class="row head" role="row">
-          <span></span><span role="columnheader">SLOT</span><span role="columnheader">SAVED</span><span role="columnheader">SIZE</span><span role="columnheader">HEALTH</span><span></span>
+          <span></span><span role="columnheader">Save</span><span role="columnheader">Saved</span><span role="columnheader">Size</span><span role="columnheader">Health</span><span></span>
         </div>
         <div class="rows">
-          {#each game?.saves ?? [] as s (s.path)}
+          {#each game.saves as s (s.path)}
             {@const h = health[s.path]}
             {@const p = pill(h)}
             {@const label = labels[s.path]}
@@ -191,7 +174,7 @@
                 {/if}
               </span>
               <span class="soft">{when(s.modified)}</span>
-              <span class="mono muted small">{bytes(s.size)}</span>
+              <span class="soft">{bytes(s.size)}</span>
               <span><span class="pill {p.cls}" title={h && h !== "loading" ? (h.detail ?? "") : ""}>{p.text}</span></span>
               <span class="right">
                 <button class="btn small" onclick={() => startNaming(s)}>{label ? "Rename" : "Name"}</button>
@@ -203,19 +186,28 @@
               </span>
             </div>
           {:else}
-            <div class="none muted">{games.length ? "This game has no saves yet." : "Open a save file or add a folder to begin."}</div>
+            <div class="none">This game has no saves yet.</div>
           {/each}
         </div>
       </div>
-      <div class="foot">
-        <span>
-          {app.library?.backup_count ?? 0} restore points, {bytes(app.library?.backup_bytes ?? 0)}.
-          {keep ? `The newest ${keep} per save are kept.` : "All are kept."}
-        </span>
-        <button class="link" onclick={showRestore}>Restore a backup</button>
+    {:else}
+      <div class="welcome">
+        <p class="big">No games yet</p>
+        <p>Ren'Py saves in %APPDATA%\RenPy show up here by themselves. For other games, add the game folder, or drop it on this window.</p>
+        <div class="right">
+          <button class="btn primary" onclick={addFolder}>Add folder</button>
+          <button class="btn" onclick={openFile}>Open a save file</button>
+        </div>
       </div>
-    </section>
-  </div>
+    {/if}
+    <div class="foot">
+      <span>
+        {plural(app.library?.backup_count ?? 0, "restore point")}, {bytes(app.library?.backup_bytes ?? 0)}.
+        {keep ? `The newest ${keep} per save are kept.` : "All are kept."}
+      </span>
+      <button class="link" onclick={showRestore}>Restore a backup</button>
+    </div>
+  </section>
 </div>
 
 {#if naming}
@@ -287,48 +279,44 @@
 {/if}
 
 <style>
-  .sub { height: 56px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 22px; border-bottom: 1px solid var(--line); }
-  .title { display: flex; flex-direction: column; line-height: 1.25; }
-  .h { font-weight: 700; font-size: 16px; }
-  .title .mono { font-size: 11px; }
-  .actions { margin-left: auto; display: flex; gap: 10px; }
-  .body { flex: 1; min-height: 0; padding: 20px 22px; display: flex; flex-direction: column; gap: 18px; }
-  .drop { display: flex; align-items: center; gap: 20px; height: 92px; flex: none; padding: 0 24px; border: 1.5px dashed var(--line-strong); border-radius: 16px; background: var(--panel); transition: border-color 0.15s, background 0.15s; }
-  .drop.hot { border-color: var(--bone); background: var(--raised); }
-  .grow { flex: 1; min-width: 0; }
-  .drop-h { font-weight: 700; font-size: 17px; }
-  .drop-p { margin-top: 4px; font-size: 13px; color: var(--muted); }
-  .engines { display: flex; gap: 6px; }
-  .engines span { padding: 3px 10px; border-radius: 7px; background: var(--raised); font-size: 12px; color: var(--text-soft); }
-  .cols { flex: 1; min-height: 0; display: flex; gap: 22px; }
-  .games { width: 360px; flex: none; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; padding-right: 4px; }
-  .game { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); text-align: left; }
-  .game:hover { border-color: var(--line-strong); }
-  .game.on { border-color: var(--bone); background: var(--raised); }
-  .tile { width: 40px; height: 40px; flex: none; border-radius: 10px; background: linear-gradient(135deg, #343c5e, #232943); border: 1px solid #3c4568; display: grid; place-items: center; font-weight: 700; font-size: 18px; color: var(--text-soft); }
-  .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-  .name { font-weight: 600; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .small { font-size: 12px; }
-  .empty { padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); font-size: 13px; }
-  .empty p { margin: 0 0 6px; }
-  .folders { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
-  .folder { display: flex; align-items: center; gap: 8px; font-size: 11.5px; }
-  .folder .mono { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
-  .folder button, .link { border: 0; background: none; color: var(--muted); font-size: 12.5px; padding: 2px 4px; border-radius: 6px; }
-  .folder button:hover, .link:hover { color: var(--text); text-decoration: underline; }
-  .saves { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .saves-h { display: flex; align-items: baseline; gap: 12px; margin-bottom: 10px; min-width: 0; }
-  .path { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .table { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  .panes { flex: 1; min-height: 0; display: flex; }
+  .games { width: 288px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--line); }
+  .games-h { display: flex; align-items: baseline; justify-content: space-between; padding: 16px 16px 10px; }
+  .count { font-size: 12px; color: var(--muted); }
+  .find { margin: 0 12px 8px; height: 32px; font-family: var(--sans); font-size: 13px; }
+  .list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 8px; display: flex; flex-direction: column; gap: 2px; }
+  .game { position: relative; flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 6px; border: 0; background: none; text-align: left; }
+  .game:hover { background: var(--card); }
+  .game.on { background: var(--raised); }
+  .game.on::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 2px; background: var(--bone); }
+  .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .name { font-weight: 600; font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .under { font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .commands { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
+  .commands .btn { height: 32px; padding: 0 8px; }
+  .detail { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 20px 24px 12px; gap: 16px; }
+  .game-h { display: flex; align-items: center; gap: 16px; min-width: 0; }
+  .game-h .title { flex: 1; }
+  .big { font-family: var(--display); font-size: 22px; font-weight: 600; }
+  .about { font-size: 13px; color: var(--text-soft); }
+  .path { font-size: 12px; color: var(--muted); }
+  .welcome { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; }
+  .welcome p { margin: 0; max-width: 420px; color: var(--text-soft); }
+  .welcome .big { color: var(--text); }
+  .welcome .right { margin-top: 8px; }
+  .table { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
   .rows { flex: 1; min-height: 0; overflow-y: auto; }
-  .row { display: grid; grid-template-columns: 78px minmax(0, 1fr) 124px 68px 96px 148px; align-items: center; height: 56px; padding: 0 18px; border-bottom: 1px solid var(--line-soft); }
-  .row.head { height: 32px; flex: none; background: var(--panel); border-bottom-color: var(--line); font-size: 11px; font-weight: 600; letter-spacing: 0.07em; color: var(--muted); }
-  .thumb { width: 64px; height: 36px; border-radius: 6px; background: linear-gradient(135deg, #343c5e, #232943); border: 1px solid var(--line-strong); overflow: hidden; }
+  .row { display: grid; grid-template-columns: 76px minmax(0, 1fr) 128px 64px 92px 140px; align-items: center; height: 54px; padding: 0 14px; border-bottom: 1px solid var(--line-soft); }
+  .row.head { height: 34px; flex: none; background: var(--panel); border-bottom-color: var(--line); font-size: 12px; font-weight: 600; color: var(--muted); }
+  .thumb { width: 64px; height: 36px; border-radius: 4px; background: var(--raised); border: 1px solid var(--line-strong); overflow: hidden; }
   .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .slot { min-width: 0; padding-right: 12px; display: flex; flex-direction: column; gap: 1px; font-weight: 600; font-size: 14px; }
+  .slot { min-width: 0; padding-right: 12px; display: flex; flex-direction: column; font-weight: 600; font-size: 13.5px; }
   .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; font-size: 12px; color: var(--butter); }
-  .soft { font-size: 13px; color: var(--text-soft); }
+  .soft { font-size: 12.5px; color: var(--text-soft); }
   .right { display: flex; justify-content: flex-end; gap: 8px; }
+  .grow { flex: 1; min-width: 0; }
+  .h { font-family: var(--display); font-weight: 600; font-size: 18px; }
+  .small { font-size: 12px; }
   .narrow { width: 440px; }
   .narrow p { margin: 0; }
   .narrow form { display: flex; flex-direction: column; gap: 14px; }
@@ -342,13 +330,15 @@
   .pill.warn { color: var(--butter); background: var(--butter-wash); }
   .pill.bad { color: var(--unsure); background: #44303f; }
   .pill.wait { color: var(--muted); background: var(--raised); }
-  .none { padding: 24px 18px; font-size: 13px; }
-  .foot { margin-top: 12px; display: flex; justify-content: space-between; align-items: center; font-size: 12.5px; color: var(--muted); }
+  .none { padding: 18px 10px; margin: 0; font-size: 13px; color: var(--muted); }
+  .foot { margin-top: auto; flex: none; display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
+  .link { border: 0; background: none; color: var(--muted); font-size: 12px; padding: 2px 4px; border-radius: 4px; }
+  .link:hover { color: var(--text); text-decoration: underline; }
   .scrim { position: fixed; inset: 0; background: rgba(10, 12, 24, 0.6); display: grid; place-items: center; z-index: 40; }
-  .dialog { width: 620px; max-height: 70vh; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 16px; padding: 18px 20px; gap: 14px; }
+  .dialog { width: 620px; max-height: 70vh; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; padding: 18px 20px; gap: 14px; }
   .dialog-h { display: flex; justify-content: space-between; align-items: center; }
   .points { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
   .keep { display: flex; align-items: center; gap: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 13px; }
   .keep .small { margin-left: auto; }
-  .point { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 12px; background: var(--card); border: 1px solid var(--line); }
+  .point { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); }
 </style>
