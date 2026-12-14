@@ -1,6 +1,6 @@
 //! Gallery unlocking: what a Ren'Py game locks and how, and a drop-in that
 //! puts Unlock and Lock buttons in its galleries without touching what the
-//! story sees.
+//! story sees. A game with no gallery at all gets one built from its scenes.
 
 use crate::pickle::{Id, PObj, Pickle};
 use crate::renpy_fix::{attrs, first_str, str_of};
@@ -109,6 +109,16 @@ impl Galleries {
             .filter(|(_, c)| !c.contains("seen_") && names_in(c).any(saved))
             .map(|(s, c)| (s.as_str(), c.as_str()))
             .collect()
+    }
+
+    /// Whether the script holds no gallery of any kind.
+    pub fn is_empty(&self) -> bool {
+        self.galleries == 0
+            && self.music_rooms == 0
+            && self.replays == 0
+            && self.screens.is_empty()
+            && self.record_screens().is_empty()
+            && self.records().is_empty()
     }
 
     /// The classes whose `unlocked` the mod answers, directly or by inheritance.
@@ -310,6 +320,13 @@ impl Galleries {
 const PYTHON: &str = include_str!("gallery/mod.py");
 const SCREENS: &str = include_str!("gallery/screens.rpy");
 
+/// For a game without a gallery: a gallery of the pictures its story shows,
+/// grouped into scenes. It is read from the running game, so it keeps working
+/// after an update.
+const SCENES_PYTHON: &str = include_str!("gallery/scenes.py");
+const SCENES_SCREENS: &str = include_str!("gallery/scenes.rpy");
+const SCENES_SCREEN: &str = "zz_emend_scenes";
+
 /// A Python tuple of strings, escaped so that nothing from a game can end one.
 fn tuple(items: &[&str]) -> String {
     let items: String = items.iter().map(|&i| format!("{}, ", serde_json::Value::from(i))).collect();
@@ -317,8 +334,10 @@ fn tuple(items: &[&str]) -> String {
 }
 
 pub fn script(g: &Galleries) -> String {
+    let custom = g.is_empty();
     let mut code = String::new();
-    for line in PYTHON.lines() {
+    let scenes = if custom { SCENES_PYTHON } else { "" };
+    for line in PYTHON.lines().chain(scenes.lines()) {
         if !line.is_empty() {
             code.push_str("    ");
             code.push_str(line);
@@ -332,17 +351,19 @@ pub fn script(g: &Galleries) -> String {
         .intersection(&g.stocked)
         .map(String::as_str)
         .chain(g.record_screens())
+        .chain(custom.then_some(SCENES_SCREEN))
         .filter(|n| !n.starts_with('_'))
         .collect();
+    let added = if custom { SCENES_SCREENS.replace("\r\n", "\n") } else { String::new() };
     format!(
-        "# Added by Emend. Adds Unlock and Lock buttons to the game's galleries. \
-         To undo, delete this file and its .rpyc.\n\n\
+        "# Added by Emend. Adds Unlock and Lock buttons to the game's galleries, or a gallery of its scenes \
+         when it has none. To undo, delete this file and its .rpyc.\n\n\
          init 999 python in zz_emend_gallery:\n\n    WORDS = {}\n    REWARDS = {}\n    SCREENS = {}\n    ATTRIBUTES = {}\n\n{code}{}",
         tuple(WORDS),
         tuple(REWARDS),
         tuple(&screens.into_iter().collect::<Vec<_>>()),
         tuple(&g.assigned.iter().map(String::as_str).collect::<Vec<_>>()),
-        SCREENS.replace("\r\n", "\n")
+        SCREENS.replace("\r\n", "\n") + &added
     )
 }
 
@@ -424,6 +445,42 @@ mod tests {
         let block = block.split("init 999 python in zz_emend_gallery:\n").nth(1).unwrap();
         assert!(block.lines().all(|l| l.is_empty() || l.starts_with("    ")), "{block}");
         assert!(text.contains("return bool(renpy.store.persistent.zz_emend_gallery_unlock)"));
+    }
+
+    #[test]
+    fn a_game_without_galleries_gets_one_built_from_its_scenes() {
+        let g = Galleries::default();
+        assert!(g.is_empty());
+        let text = script(&g);
+        assert!(text.contains("SCREENS = (\"zz_emend_scenes\",)"), "{text}");
+        assert!(text.contains("\n    def scenes():") && text.contains("\nscreen zz_emend_scenes():"));
+        assert!(text.contains("config.interact_callbacks.append(zz_emend_gallery.update_opener)"));
+        // The new Python is part of the same indented block as the rest.
+        let block = text.split("\ninit 999 python:\n").next().unwrap();
+        assert!(block.contains("    def update_opener():") && !block.contains("\ndef "), "{block}");
+    }
+
+    #[test]
+    fn a_game_with_a_gallery_keeps_to_the_buttons() {
+        for source in [
+            "init python:\n    g = Gallery()\n",
+            "screen cg_page():\n    textbutton \"x\" action Replay(\"scene\")\n",
+            "screen memories():\n    null\n",
+            "init python:\n    class Scene(object):\n        @property\n        def unlocked(self):\n            return True\ndefine a = Scene(\"a\")\n",
+        ] {
+            let mut g = Galleries::default();
+            g.read_source(source);
+            assert!(!g.is_empty(), "{source}");
+            let text = script(&g);
+            assert!(!text.contains("zz_emend_scenes") && !text.contains("def scenes("), "{source}");
+        }
+    }
+
+    #[test]
+    fn scene_names_from_a_game_never_become_text_tags() {
+        let text = script(&Galleries::default());
+        assert!(text.contains(r#"text.replace("{", "{{")"#));
+        assert!(text.contains("substitute False"));
     }
 
     #[test]

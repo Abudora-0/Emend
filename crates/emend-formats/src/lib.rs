@@ -5,6 +5,7 @@ mod json;
 mod nrbf;
 mod pickle;
 mod renpy;
+pub mod recap;
 pub mod renpy_fix;
 pub mod renpy_gallery;
 mod renpy_helpers;

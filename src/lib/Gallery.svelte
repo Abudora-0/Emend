@@ -36,7 +36,8 @@
     busy = true;
     try {
       await api.gallerySet(saveDir, on);
-      app.notify("ok", on ? "Gallery buttons added. They appear from the next time the game starts." : "Gallery buttons removed.");
+      const what = out?.custom ? "Scenes gallery" : "Gallery buttons";
+      app.notify("ok", on ? `${what} added. It appears from the next time the game starts.` : `${what} removed.`);
       await reload();
     } catch (e) {
       app.notify("error", errorText(e));
@@ -92,22 +93,33 @@
 {:else}
   <div class="card">
     <div class="head">
-      <span class="ftitle">Unlock and lock buttons in the game's gallery</span>
+      <span class="ftitle">{out.custom ? "A scenes gallery built from the story" : "Unlock and lock buttons in the game's gallery"}</span>
       <span class="tag unsure">Untested</span>
     </div>
-    <p>
-      Adds one script to the game. Its galleries and replay screens get two buttons: <b>Unlock all</b> opens every scene and
-      picture, and <b>Lock unseen</b> shows only what you have reached by playing, so you can tell what is left.
-    </p>
-    <p class="hint">
-      Nothing is written to your saves or the game's records, and a scene watched while unlocked still counts as unseen.
-      A replay of a scene you have not reached can use names that are not set yet.
-    </p>
-    <p class="hint">
-      {found.length || out.records.length
-        ? found.length ? `Found ${found.join(", ")}.` : "Found the game's own unlock records."
-        : "Emend found no gallery in this game's script, so the script may change nothing."}
-    </p>
+    {#if out.custom}
+      <p>
+        This game has no gallery. Emend adds one script that reads the story as the game starts and groups the pictures it
+        shows into numbered scenes, named after who speaks in them. A <b>Scenes</b> button then appears in the game's main
+        menu and game menu.
+      </p>
+      <p class="hint">
+        A scene opens once you have seen one of its pictures. <b>Unlock all</b> and <b>Lock unseen</b> work on it like on any
+        gallery. Nothing is written to your saves or the game's records, and the script keeps working after a game update.
+      </p>
+      <p class="hint">Emend found no gallery, music room or replay screen in this game's script.</p>
+    {:else}
+      <p>
+        Adds one script to the game. Its galleries and replay screens get two buttons: <b>Unlock all</b> opens every scene and
+        picture, and <b>Lock unseen</b> shows only what you have reached by playing, so you can tell what is left.
+      </p>
+      <p class="hint">
+        Nothing is written to your saves or the game's records, and a scene watched while unlocked still counts as unseen.
+        A replay of a scene you have not reached can use names that are not set yet.
+      </p>
+      <p class="hint">
+        {found.length ? `Found ${found.join(", ")}.` : "Found the game's own unlock records."}
+      </p>
+    {/if}
     {#each out.records as r (r.class)}
       <p class="hint"><span class="code">{r.class}</span> {recordText(r)}</p>
     {/each}

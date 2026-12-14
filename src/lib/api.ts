@@ -10,7 +10,14 @@ export interface Game { name: string; engine: string; save_dir: string; game_dir
 export interface WebGame { dir: string; name: string; engine: string; notes: boolean; installed: boolean }
 export interface Label { name: string; note: string; modified: number }
 export interface LibraryOut { labels: Record<string, Label>; games: Game[]; removed: Game[]; folders: string[]; backup_count: number; backup_bytes: number; backup_keep: number; start_mode: ViewMode; last_save: string | null }
-export interface Health { status: "healthy" | "readonly" | "unsupported"; detail: string | null; engine: string | null; thumbnail: string | null }
+export interface Health { status: "healthy" | "readonly" | "unsupported"; detail: string | null; engine: string | null; thumbnail: string | null; version: string | null }
+export interface Recap {
+  path: string; save_dir: string; slot: string; game: string; engine: string; thumbnail: string | null;
+  saved: number | null; game_version: string | null; engine_version: string | null; playtime: number | null;
+  name: string | null; place: string | null; lines: { who: string | null; what: string }[];
+  installed_version: string | null; since: { lines: number; places: [string, number][] } | null;
+  same_build: boolean | null; wants_game_dir: boolean;
+}
 export interface Reason { layer: Layer; lens: Lens; text: string }
 export interface Origin { file: string; start: number; end: number }
 export interface Variable {
@@ -65,7 +72,7 @@ export interface WalkName { var: string; name: string; auto: string; uses: numbe
 export interface Walkthrough { game_dir: string | null; installed: boolean; choices: number; names: WalkName[] }
 export interface GalleryLock { screen: string; cond: string; atoms: TraceAtom[] }
 export interface GalleryOut {
-  game_dir: string | null; installed: boolean; galleries: number; music_rooms: number; replays: number;
+  game_dir: string | null; installed: boolean; custom: boolean; galleries: number; music_rooms: number; replays: number;
   screens: string[]; locks: GalleryLock[]; persistent: string | null;
   records: { class: string; total: number; locked: string[] | null }[];
 }
@@ -97,6 +104,7 @@ export const api = {
   removeFolder: (path: string) => invoke<LibraryOut>("remove_folder", { path }),
   setRemoved: (saveDir: string, removed: boolean) => invoke<LibraryOut>("set_removed", { saveDir, removed }),
   saveHealth: (path: string) => invoke<Health>("save_health", { path }),
+  recap: (path: string) => invoke<Recap>("recap", { path }),
   openSave: (path: string) => invoke<OpenOut>("open_save", { path }),
   closeSave: (session: number) => invoke<void>("close_save", { session }),
   checkValue: (session: number, path: string, text: string) => invoke<string>("check_value", { session, path, text }),

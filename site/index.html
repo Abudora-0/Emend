@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Emend: offline save editor for Windows</title>
-<meta name="description" content="Emend is an offline save editor for Windows. Open a Ren'Py, RPG Maker MV/MZ or JSON save, change what you want, and write it back with a backup and a read-back check.">
+<meta name="description" content="Emend is an offline save editor for Windows. Open a Ren'Py, RPG Maker MV/MZ, Unity or JSON save, change what you want, and write it back with a backup and a read-back check.">
 <meta name="theme-color" content="#171b2b">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Emend: strike the wrong number, write the right one">
-<meta property="og:description" content="Offline save editor for Windows. Ren'Py, RPG Maker MV/MZ and JSON saves, with a backup before every write and a read-back check after it.">
+<meta property="og:description" content="Offline save editor for Windows. Ren'Py, RPG Maker, Unity and JSON saves, with a backup before every write and a read-back check after it.">
 <meta property="og:url" content="https://emend-theta.vercel.app/">
 <meta property="og:image" content="https://emend-theta.vercel.app/og.png">
 <meta name="twitter:image" content="https://emend-theta.vercel.app/og.png">
@@ -27,6 +27,7 @@
   <nav aria-label="Sections">
     <a href="#how">How it works</a>
     <a href="#dowse">Dowse</a>
+    <a href="#walkthrough">Walkthrough</a>
     <a href="#safety">Safety</a>
     <a href="#formats">Formats</a>
     <a href="https://github.com/Abudora-0/Emend" rel="noopener">GitHub</a>
@@ -41,7 +42,7 @@
   <div class="hero-copy">
     <p class="eyebrow">Offline save editor for Windows</p>
     <h1>Strike the <span class="x">wrong<i></i></span> number. Write the <em>right</em> one.</h1>
-    <p class="lede">Open a Ren'Py, RPG Maker or JSON save, see every variable, change what you want. Emend backs the file up, splices in only the bytes you touched, and reads it back before it calls the job done.</p>
+    <p class="lede">Open a Ren'Py, RPG Maker, Unity or JSON save, see every variable, change what you want. Emend backs the file up, splices in only the bytes you touched, and reads it back before it calls the job done.</p>
     <div class="cta">
       <a class="btn btn-bone big" href="https://github.com/Abudora-0/Emend/releases/latest" data-release-link>
         <span>Download for Windows</span>
@@ -161,10 +162,53 @@
   </div>
 </section>
 
+<!-- WALKTHROUGH -->
+<section class="sec" id="walkthrough">
+  <div class="sec-head">
+    <p class="num">03</p>
+    <h2>Notes beside every choice <span class="tag">experimental</span></h2>
+    <p>For story games, Emend can add one script that colours each choice while you play and writes a short note beside it. What a choice does is left as it is, and removing the script puts the game back.</p>
+  </div>
+
+  <div class="walk">
+    <div class="stage">
+      <div class="stage-top">
+        <label class="switch"><input type="checkbox" role="switch" id="w-all"><span></span>See all</label>
+        <span class="stage-btn" aria-hidden="true">Walkthrough</span>
+      </div>
+      <p class="line"><b>Mira</b> So, are you coming with us tonight?</p>
+      <div class="choices" id="w-choices">
+        <button type="button" class="choice good" data-mira="1" data-route="open"><span>Of course. Save me a seat.</span><small>Mira affection +1</small></button>
+        <button type="button" class="choice bad" data-mira="0" data-route="closed"><span>I have to study tonight.</span><small>closes Mira route</small></button>
+        <button type="button" class="choice flat" data-mira="0" data-route="open"><span>Who else is going?</span><small>no change</small></button>
+      </div>
+      <div class="stage-foot">
+        <p id="w-log" role="status">Pick an answer. Turn on See all first to watch the others too.</p>
+        <p class="stats">aff_mira <b id="w-mira">64</b> · route <b id="w-route">open</b></p>
+      </div>
+    </div>
+
+    <div class="walk-notes">
+      <div>
+        <h3>Green, red, yellow</h3>
+        <p>Green helps. Red means a value drops or a route or scene is missed. Yellow changes nothing that matters. The note says what moves, which route opens or closes, and how much of the story is its own.</p>
+      </div>
+      <div>
+        <h3>See all</h3>
+        <p>Picking a choice plays each other answer first, goes back, then plays yours. Only your answer counts: stats and flags from the others are undone. It works where the answers meet again, and text you have seen stays recorded as seen.</p>
+      </div>
+      <div>
+        <h3>Which games</h3>
+        <p>Ren'Py 7 and 8, and story games built as web pages (Electron, NW.js, or a folder with <code>index.html</code>). How much it can tell you depends on how the game is built. For other engines it adds nothing and says which engine it found.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
 <!-- SAFETY -->
 <section class="sec" id="safety">
   <div class="sec-head">
-    <p class="num">03</p>
+    <p class="num">04</p>
     <h2>A write is five checks long</h2>
     <p>Saves are small and easy to ruin. Emend treats every write as something that has to be undoable and provable.</p>
   </div>
@@ -196,7 +240,7 @@
 <!-- SAVE FIX -->
 <section class="sec fix" id="savefix">
   <div class="sec-head">
-    <p class="num">04</p>
+    <p class="num">05</p>
     <h2>Save Fix <span class="tag">experimental</span></h2>
     <p>A game update renames a class and your old saves stop loading. Save Fix reads the game's current script (<code>.rpy</code>, <code>.rpyc</code> and <code>.rpa</code> files are read, never run) and checks every save against it.</p>
   </div>
@@ -208,30 +252,51 @@
     </ul>
     <div class="fix-note">
       <p>The repair is written as a <strong>fixed copy in the first free slot</strong>. The original save is never touched. Saves kept outside the game folder (<code>%APPDATA%\RenPy</code>) ask once where the game is installed.</p>
+      <p class="more">When no edit to a save can help, Save Fix reads the game's <code>traceback.txt</code>, names the cause, and where it can, adds a small fix to the game folder that you can undo.</p>
     </div>
   </div>
+</section>
+
+<!-- TOOLS -->
+<section class="sec" id="tools">
+  <div class="sec-head">
+    <p class="num">06</p>
+    <h2>Also in the box</h2>
+    <p>Smaller tools for the things that come up once you start poking at a game. All of them are still experimental.</p>
+  </div>
+  <dl class="tools">
+    <div><dt>Trace</dt><dd>Follows a Ren'Py game's choices toward an ending, marks the best pick in each menu, and stages the values your save is short of.</dd></div>
+    <div><dt>Gallery unlock and lock</dt><dd>Ren'Py galleries, music rooms and replay screens get Unlock all and Lock unseen, and a game with no gallery gets one built from its scenes. For RPG Maker, it lists the switches each recollection scene waits for.</dd></div>
+    <div><dt>Where was I?</dt><dd>Open an old save to see which game version made it, the scene you stopped in and the last lines you read. With the game folder known, it counts the dialogue added since.</dd></div>
+    <div><dt>Save names</dt><dd>Put a name and a note on any save. They stay on your computer and the save is not changed.</dd></div>
+    <div><dt>Mod files</dt><dd>Snapshot a game folder before a mod goes in, then see what it added or changed and move the added files out again.</dd></div>
+  </dl>
 </section>
 
 <!-- FORMATS -->
 <section class="sec" id="formats">
   <div class="sec-head">
-    <p class="num">05</p>
+    <p class="num">07</p>
     <h2>What it opens</h2>
     <p>One variable tree sits under every format, so the editor, Smart mode and Dowse work the same on all of them.</p>
   </div>
   <div class="formats">
-    <div><span>Ren'Py 6 to 8</span><code>*.save</code><p>zip with a pickled log</p></div>
-    <div><span>Ren'Py persistent</span><code>persistent</code><p>zlib pickle</p></div>
+    <div><span>Ren'Py 6 to 8</span><code>*.save</code> <code>persistent</code><p>pickled logs and persistent data</p></div>
     <div><span>RPG Maker MV</span><code>*.rpgsave</code><p>LZString base64 JSON, labels from <code>System.json</code></p></div>
     <div><span>RPG Maker MZ</span><code>*.rmmzsave</code><p>zlib JSON, labels from <code>System.json</code></p></div>
-    <div><span>Generic</span><code>*.json</code> <code>*.sav</code><p>anything holding JSON</p></div>
+    <div><span>Unity, Naninovel</span><code>*.nson</code><p>deflated JSON, with JSON inside strings opened up</p></div>
+    <div><span>Unity, .NET binary</span><code>by header</code><p>BinaryFormatter saves under any extension</p></div>
+    <div><span>Tyrano-style</span><code>*.sav</code><p>escaped JSON</p></div>
+    <div><span>XML</span><code>*.sav</code><p>such as Unity XmlSerializer output</p></div>
+    <div><span>Generic</span><code>*.json</code> <code>*.savefile</code><p>anything holding JSON</p></div>
   </div>
+  <p class="formats-note">Some games encrypt saves with a key only they have. Emend recognises these, says so, and leaves them alone.</p>
 </section>
 
 <!-- DOWNLOAD -->
 <section class="sec dl" id="download">
   <div class="sec-head">
-    <p class="num">06</p>
+    <p class="num">08</p>
     <h2>Releases</h2>
     <p>Windows 10 and 11, 64-bit. The installer sets up for the current user only, no admin rights needed. It fetches the WebView2 runtime if your machine does not have it.</p>
   </div>
@@ -239,8 +304,8 @@
   <div class="releases" id="releases" aria-live="polite">
     <article class="rel">
       <div class="rel-main">
-        <h3>v0.3.0 <span class="tag">latest</span></h3>
-        <p>Coloured walkthrough choices, gallery unlock and lock, and a redesigned app.</p>
+        <h3>v0.4.0 <span class="tag">latest</span></h3>
+        <p>Where was I?, a walkthrough for web-based story games, and a See all switch.</p>
       </div>
       <a class="btn btn-bone" href="https://github.com/Abudora-0/Emend/releases/latest">Open on GitHub</a>
     </article>
@@ -254,21 +319,48 @@ npm run tauri build</pre>
   </div>
 </section>
 
-<div class="giant" aria-hidden="true"><span>EM</span><span class="struck"><span>M</span><i></i></span><span>END</span></div>
-
 </main>
 
 <footer class="foot">
-  <a class="mark" href="#top" aria-label="Emend to top">
-    <span>EM</span><span class="struck"><span>M</span><i></i></span><span>END</span>
-  </a>
-  <p>To emend is to correct a text by striking out what is wrong. MIT licensed.</p>
-  <nav aria-label="Links">
-    <a href="https://github.com/Abudora-0/Emend" rel="noopener">GitHub</a>
-    <a href="https://github.com/Abudora-0/Emend/releases" rel="noopener">Releases</a>
-    <a href="https://github.com/Abudora-0/Emend/issues" rel="noopener">Issues</a>
-    <a href="https://github.com/Abudora-0/Emend/blob/main/README.md" rel="noopener">Docs</a>
-  </nav>
+  <div class="foot-in">
+    <div class="foot-cta">
+      <p>Got a number to <span class="x">fix<i></i></span> <em>emend</em>?</p>
+      <div>
+        <a class="btn btn-bone big" href="https://github.com/Abudora-0/Emend/releases/latest" data-release-link><span>Download for Windows</span></a>
+        <p class="foot-ver"><span data-release-version>Latest release</span> · free and open source</p>
+      </div>
+    </div>
+
+    <div class="foot-cols">
+      <div class="entry">
+        <p class="word">emend <span>verb</span></p>
+        <p class="def">To correct a text by striking out what is wrong and writing in the fix. Also why the M in the logo is crossed out.</p>
+      </div>
+      <nav aria-label="On this page">
+        <p>On this page</p>
+        <a href="#how">How it works</a>
+        <a href="#dowse">Dowse</a>
+        <a href="#walkthrough">Walkthrough</a>
+        <a href="#safety">Safety</a>
+        <a href="#formats">Formats</a>
+      </nav>
+      <nav aria-label="Project">
+        <p>Project</p>
+        <a href="https://github.com/Abudora-0/Emend" rel="noopener">Source</a>
+        <a href="https://github.com/Abudora-0/Emend/releases" rel="noopener">Releases</a>
+        <a href="https://github.com/Abudora-0/Emend/issues" rel="noopener">Report a bug</a>
+        <a href="https://github.com/Abudora-0/Emend/blob/main/README.md" rel="noopener">Docs</a>
+        <a href="https://github.com/Abudora-0/Emend/blob/main/LICENSE" rel="noopener">MIT license</a>
+      </nav>
+    </div>
+
+    <div class="giant" aria-hidden="true"><span>EM</span><span class="struck"><span>M</span><i></i></span><span>END</span></div>
+
+    <div class="foot-base">
+      <p>Engine names are trademarks of their owners. Emend is not affiliated with them.</p>
+      <a href="#top">Back to top &uarr;</a>
+    </div>
+  </div>
 </footer>
 
 <script src="/app.js" defer></script>

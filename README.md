@@ -125,7 +125,20 @@ The notes follow what the code does, not what the story means. Logic in unusual 
 
 For **Ren'Py**, the Mods tab adds `game/zz_emend_gallery.rpy`. The game's gallery, music room and replay screens get two buttons. **Unlock all** shows every scene, picture and track, including in games that keep their own unlock records with an `unlocked` property on a class (trophies and achievements are left alone). **Lock unseen** shows only what you have reached by playing. Only what the screen draws changes: nothing is written to the game's records, and a scene watched while unlocked still counts as unseen. Galleries that check the game's own variables are listed with their conditions, so you can stage the values in the Editor.
 
+A **Ren'Py** game with no gallery at all gets one built from its story. The same script reads the game's scenes as it starts, cuts the pictures into numbered scenes at labels and fades to black or white, names each after who speaks in it, and adds a **Scenes** button to the main menu and game menu. A scene opens once you have seen one of its pictures, and Unlock all and Lock unseen work on it. Videos shown in the story are in the scenes but never in the thumbnails. Tried on one game with about 900 pictures, on Ren'Py 7.4 and 8.
+
 For **RPG Maker MV and MZ**, Emend reads the maps in the game's `data` folder that look like a recollection room and lists the switches and variables their scenes wait for. Stage what is missing in a save, review it and write it like any other edit, with a restore point.
+
+### Where was I? (experimental)
+
+For the game you put down months ago. **Where was I?** on a game in the Library opens its newest save, and the button under the game list takes any save file. Clicking a save's picture does the same for that save. It shows:
+
+- the game version the save was made with, and the version installed now,
+- when it was saved, how long you had played and the scene or map you stopped in,
+- the screen as it was, and the last lines you read,
+- with the game folder known, how many lines of dialogue were added or rewritten after that save, and in which scenes.
+
+Version, play time and last lines come from what the save records, so they are missing where a game leaves them out. RPG Maker saves hold no version number: Emend shows the map and play time, and says whether the installed game is the one that made the save. Other formats show only the date. The count of new lines relies on the times Ren'Py stamps into compiled scripts, so it is left out when a game was rebuilt from scratch or built with a wrong clock. Nothing is written.
 
 ### Save names (experimental)
 
