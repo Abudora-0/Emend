@@ -1,23 +1,44 @@
 <script lang="ts">
   import EngineLogo from "../lib/EngineLogo.svelte";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
-  import { api, errorText, type Game } from "../lib/api";
+  import { api, errorText, type Game, type WebGame } from "../lib/api";
   import { app } from "../lib/store.svelte";
   import Gallery from "../lib/Gallery.svelte";
   import GamePicker from "../lib/GamePicker.svelte";
   import ModFiles from "../lib/ModFiles.svelte";
   import Recollection from "../lib/Recollection.svelte";
   import Walkthrough from "../lib/Walkthrough.svelte";
+  import WebWalkthrough from "../lib/WebWalkthrough.svelte";
 
   type Tool = "walkthrough" | "gallery" | "files";
   const TOOL_NAME: Record<Tool, string> = { walkthrough: "Walkthrough", gallery: "Gallery", files: "Files" };
   const isRenpy = (g: Game) => g.engine.startsWith("Ren'Py");
+  const isWeb = (g: Game) => g.engine === "Web game";
   const toolsFor = (g: Game): Tool[] => {
     if (isRenpy(g)) return ["walkthrough", "gallery", "files"];
+    if (isWeb(g)) return ["walkthrough", "files"];
     return /^RPG Maker( M[VZ])?$/.test(g.engine) ? ["gallery", "files"] : ["files"];
   };
 
-  const games = $derived((app.library?.games ?? []).filter((g) => g.saves.length));
+  let web = $state<WebGame[]>([]);
+  /** A folder of an engine Emend has no walkthrough for. */
+  let other = $state<WebGame | null>(null);
+
+  // Web games are listed beside the library's, keyed by their install folder.
+  const games = $derived<Game[]>([
+    ...(app.library?.games ?? []).filter((g) => g.saves.length),
+    ...web.map((w) => ({ name: w.name, engine: "Web game", save_dir: w.dir, game_dir: w.dir, saves: [], last_played: 0 })),
+  ]);
+  const webGame = $derived(web.find((w) => w.dir === gameDir));
+
+  async function loadWeb() {
+    try {
+      web = await api.webGames();
+    } catch (e) {
+      app.notify("error", errorText(e));
+    }
+  }
+  loadWeb();
 
   let gameDir = $state<string | null>(null);
   let picked = $state<Tool>("walkthrough");
@@ -49,9 +70,22 @@
   }
 
   async function openGame() {
-    const dir = await openDialog({ directory: true, title: "Pick the folder where a Ren'Py game is installed" });
+    const dir = await openDialog({ directory: true, title: "Pick the folder where a game is installed" });
     if (typeof dir !== "string") return;
+    other = null;
     try {
+      const found = await api.webGame(dir);
+      if (found?.engine) {
+        other = found;
+        return;
+      }
+      if (found) {
+        await loadWeb();
+        gameDir = found.dir;
+        picked = "walkthrough";
+        version++;
+        return;
+      }
       const saveDir = await api.openGame(dir);
       await app.refreshLibrary();
       gameDir = saveDir;
@@ -77,16 +111,32 @@
     </div>
   {/if}
   {#if games.length}
-    <div class="pickgame"><GamePicker {games} value={gameDir} pick={(dir) => (gameDir = dir)} /></div>
+    <div class="pickgame"><GamePicker {games} value={gameDir} pick={(dir) => ((gameDir = dir), (other = null))} /></div>
   {/if}
   <button class="btn small opengame" onclick={openGame}>Open a game folder</button>
 </div>
 
 <div class="body">
   <div class="column">
+    {#if other}
+      <div class="card">
+        <div class="head"><span class="ftitle">No walkthrough for this engine</span></div>
+        <p>
+          <b>{other.name}</b> looks like {other.engine}. Emend can add a walkthrough to Ren'Py games and to games built as
+          web pages, such as most Electron and NW.js story games.
+        </p>
+        <p>
+          To find what a choice changes here, save before it, choose, save again and compare the two saves in Dowse, if
+          Emend can open this game's saves.
+        </p>
+        <div><button class="btn small" onclick={() => (other = null)}>Close</button></div>
+      </div>
+    {/if}
     {#key `${game?.save_dir}|${version}`}
-      {#if tool === "files" || !game}
-        <ModFiles saveDir={game?.save_dir ?? null} gameDir={game?.game_dir ?? null} />
+      {#if tool === "walkthrough" && webGame}
+        <WebWalkthrough game={webGame} changed={loadWeb} />
+      {:else if tool === "files" || !game}
+        <ModFiles saveDir={game && !isWeb(game) ? game.save_dir : null} gameDir={game?.game_dir ?? null} />
       {:else if tool === "walkthrough"}
         <Walkthrough saveDir={game.save_dir} game={game.name} {locate} />
       {:else if isRenpy(game)}

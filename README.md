@@ -92,7 +92,34 @@ A choice is green when it helps, red when a value drops or a route or scene is m
 - whose scene it leads to or is needed for, for games that unlock a gallery with `renpy.end_replay()`.
 - how much of the story is its own: a separate path, its own scene with a character, or a few different lines.
 
+**See all** is a switch beside the button, off by default. With it on, picking a choice first plays each other answer up to where it comes back to your story, loads the game back to the choice, then plays your answer. Only your answer counts: stats and flags from the others are undone. `Next` skips to the following answer and `Stop` returns to the choice.
+
+- It needs the answers to meet again. Routes that split for good, and lists of questions you return to, are left alone. A game over is shown and then undone.
+- While another answer plays, rollback and autosave are off. It uses a temporary save slot, `_emend_seeall-0`, and removes it.
+- What the game records outside a save stays recorded: seen text, and gallery scenes or achievements unlocked while watching.
+
+It has been run on Ren'Py 7 and 8 with a test script, and on a copy of one Ren'Py 8 game.
+
 Notes sit beside the choices, or in one panel above or below them when there is no room, so they do not cover the text. A `Walkthrough` button at the top right opens a menu to change numbers and yes/no flags, open every route (with undo), rename the main character, and switch notes or colours off. Changes are kept in saves made afterwards. These notes are read from the script alone, so a game that hides its logic in custom code can have gaps. Variable names are turned into readable ones from the game's characters and your profile rules, and you can correct any of them once.
+
+### Walkthrough for web-based games (experimental)
+
+Some story games look like Ren'Py but are web pages in a window (Electron, NW.js, or a folder with an `index.html`). **Open a game folder** in the Mods tab, and Emend can add `zz_emend_walkthrough.js` beside the game's page, plus one line in the page that loads it. Removing it leaves the page byte for byte as it was. No game file is replaced.
+
+How much it can tell you depends on how the game is built:
+
+| The game | What you get |
+| --- | --- |
+| Writes choices as `setQuestion(new Question({ key }).option(...))` in a webpack build | Notes before you pick: values that change, routes gained or missed, the scene it goes to, how much of the story is its own, and the later chapters that check the answer. The menu changes earlier choices and character values, with undo |
+| Another web game that keeps its values in a Redux store or in global variables | Notes after the fact: the mod records what each choice changed and shows it, marked `last time`, when you see it again |
+| A web game that keeps its values hidden inside its own code | The button and menu load, but there is nothing to show |
+| Not a web page (Unity, Unreal, Godot, KiriKiri, WOLF, RPG Maker, packed Electron) | Nothing is added. Emend names the engine. Where it can open the game's saves, compare one from before a choice with one from after in Dowse |
+
+Games of the first kind that keep their own rewind history also get **See all**. With it on, the other answers play first, the game is rewound to the question with its own rewind, then your answer plays, so only yours is kept. It works where the answers lead back to a common line, question or scene. On the one large game it has been tried on, that is about 340 of 492 questions. The game can rewind 150 steps, so a very long answer is cut short, and seen text or unlocks from the other answers stay recorded.
+
+The script reads the game's compiled code while the game runs, so it needs no source files and follows the version installed. It reads that code and never runs any of it. An update to the game may remove the line from the page; add the walkthrough again.
+
+The notes follow what the code does, not what the story means. Logic in unusual places can be missed, and whether a change is good is judged by names: a rising `liar` or `suspicion` value is red, `corruption` is left yellow. The full notes have been tried on one game, and the record of past choices only on small test pages.
 
 ### Gallery unlock and lock (experimental)
 
@@ -182,5 +209,7 @@ site                    landing page, deployed to Vercel
 ## License
 
 [MIT](LICENSE)
+
+The web walkthrough includes the [acorn](https://github.com/acornjs/acorn) JavaScript parser, also MIT. Its notice is in `crates/emend-formats/src/webmod/acorn` and is copied into the script Emend adds to a game.
 
 The Ren'Py, Unity and RPG Maker logos are trademarks of their owners (the Ren'Py project, Unity Technologies and Gotcha Gotcha Games). They are used only to show which engine a game runs on, and Emend is not affiliated with or endorsed by any of them. The Ren'Py and Unity marks come from [Simple Icons](https://simpleicons.org).

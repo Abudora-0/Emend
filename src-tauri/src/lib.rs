@@ -9,6 +9,7 @@ use emend_formats::renpy_rescue::{self, assess, belongs, Fix, Rescue};
 use emend_formats::renpy_trace::{num_text, parse_lock, status, Atom, Flow, Group, Val};
 use emend_formats::renpy_walk;
 use emend_formats::rpgmaker_gallery::{self, Table};
+use emend_formats::web_walk;
 use emend_library::unity::Unity;
 use emend_safe::folder::{self, Baseline, Changes, Removal};
 use emend_formats::{open, verify_roundtrip, DocInfo, SaveDoc};
@@ -56,6 +57,8 @@ struct Config {
     labels: BTreeMap<PathBuf, Label>,
     /// Save folders of games the user took out of the library.
     hidden: BTreeSet<PathBuf>,
+    /// Web games opened in Mods, by install folder. Their saves are not listed.
+    web_games: BTreeSet<PathBuf>,
 }
 
 impl Config {
@@ -77,7 +80,7 @@ impl Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { folders: Vec::new(), last_save: None, backup_keep: DEFAULT_KEEP, start_mode: "classic".into(), game_dirs: HashMap::new(), labels: BTreeMap::new(), hidden: BTreeSet::new() }
+        Config { folders: Vec::new(), last_save: None, backup_keep: DEFAULT_KEEP, start_mode: "classic".into(), game_dirs: HashMap::new(), labels: BTreeMap::new(), hidden: BTreeSet::new(), web_games: BTreeSet::new() }
     }
 }
 
@@ -1002,6 +1005,65 @@ fn install_root(dir: PathBuf) -> CmdResult<PathBuf> {
         .ok_or_else(|| "That folder has no game folder inside. Pick the folder that holds the game's .exe.".into())
 }
 
+#[derive(Serialize)]
+struct WebGameOut {
+    dir: PathBuf,
+    name: String,
+    /// The engine of a folder Emend has no walkthrough for, or "" for a web game.
+    engine: String,
+    /// The game's code has choices that can be explained before picking one.
+    notes: bool,
+    installed: bool,
+}
+
+fn web_game_out(dir: &Path) -> Option<WebGameOut> {
+    if let Some(game) = web_walk::detect(dir) {
+        let (name, notes, installed) = (game.name, game.notes, game.installed);
+        return Some(WebGameOut { dir: dir.to_path_buf(), name, engine: String::new(), notes, installed });
+    }
+    let engine = web_walk::engine_of(dir)?.to_string();
+    let name = dir.file_name()?.to_string_lossy().into_owned();
+    Some(WebGameOut { dir: dir.to_path_buf(), name, engine, notes: false, installed: false })
+}
+
+/// What a folder picked in Mods holds. `None` leaves it to the Ren'Py reader.
+/// A web game is remembered, so the mod can be taken out again later.
+#[tauri::command]
+async fn web_game(state: State<'_, AppState>, dir: PathBuf) -> CmdResult<Option<WebGameOut>> {
+    if dir.join("renpy").is_dir() || dir.file_name().is_some_and(|n| n == "game") {
+        return Ok(None);
+    }
+    let out = tauri::async_runtime::spawn_blocking(move || web_game_out(&dir)).await.map_err(err)?;
+    if let Some(game) = out.as_ref().filter(|g| g.engine.is_empty()) {
+        let mut cfg = state.config.lock().unwrap();
+        cfg.web_games.insert(game.dir.clone());
+        state.save_config(&cfg);
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+async fn web_games(state: State<'_, AppState>) -> CmdResult<Vec<WebGameOut>> {
+    let dirs = state.config.lock().unwrap().web_games.clone();
+    tauri::async_runtime::spawn_blocking(move || dirs.iter().filter_map(|d| web_game_out(d)).collect()).await.map_err(err)
+}
+
+/// Adds or removes the walkthrough in a web game.
+#[tauri::command]
+async fn web_walkthrough_set(dir: PathBuf, on: bool) -> CmdResult<()> {
+    let change = move || if on { web_walk::install(&dir) } else { web_walk::remove(&dir) };
+    tauri::async_runtime::spawn_blocking(change).await.map_err(err)?.map_err(err)
+}
+
+/// Takes a web game off the list. Its folder is left as it is.
+#[tauri::command]
+async fn web_forget(state: State<'_, AppState>, dir: PathBuf) -> CmdResult<()> {
+    let mut cfg = state.config.lock().unwrap();
+    cfg.web_games.remove(&dir);
+    state.save_config(&cfg);
+    Ok(())
+}
+
 /// Remembers where the game whose saves are in `save_dir` is installed, if
 /// the saves look like they come from it.
 #[tauri::command]
@@ -1664,6 +1726,10 @@ pub fn run() {
             walkthrough,
             walkthrough_set,
             walkthrough_name,
+            web_game,
+            web_games,
+            web_walkthrough_set,
+            web_forget,
             gallery,
             gallery_set,
             recollection,

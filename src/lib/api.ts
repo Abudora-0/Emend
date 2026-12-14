@@ -6,6 +6,8 @@ export type Layer = "Profile" | "GameNames" | "NameTokens" | "ValueShape" | "Gro
 
 export interface SaveEntry { path: string; file_name: string; slot: string; modified: number; size: number }
 export interface Game { name: string; engine: string; save_dir: string; game_dir: string | null; saves: SaveEntry[]; last_played: number }
+/** `engine` is "" for a web game, else the engine Emend cannot add to. */
+export interface WebGame { dir: string; name: string; engine: string; notes: boolean; installed: boolean }
 export interface Label { name: string; note: string; modified: number }
 export interface LibraryOut { labels: Record<string, Label>; games: Game[]; removed: Game[]; folders: string[]; backup_count: number; backup_bytes: number; backup_keep: number; start_mode: ViewMode; last_save: string | null }
 export interface Health { status: "healthy" | "readonly" | "unsupported"; detail: string | null; engine: string | null; thumbnail: string | null }
@@ -120,6 +122,10 @@ export const api = {
   fixWrite: (path: string, renames: [string, string][]) => invoke<{ path: string; slot: string }>("fix_write", { path, renames }),
   trace: (session: number, goal: number | null, rescan: boolean) => invoke<TraceOut>("trace", { session, goal, rescan }),
   walkthrough: (saveDir: string, game: string, rescan: boolean) => invoke<Walkthrough>("walkthrough", { saveDir, game, rescan }),
+  webGame: (dir: string) => invoke<WebGame | null>("web_game", { dir }),
+  webGames: () => invoke<WebGame[]>("web_games"),
+  webWalkthroughSet: (dir: string, on: boolean) => invoke<void>("web_walkthrough_set", { dir, on }),
+  webForget: (dir: string) => invoke<void>("web_forget", { dir }),
   walkthroughSet: (saveDir: string, game: string, on: boolean) => invoke<void>("walkthrough_set", { saveDir, game, on }),
   walkthroughName: (saveDir: string, game: string, name: string, shown: string | null) =>
     invoke<void>("walkthrough_name", { saveDir, game, var: name, name: shown }),

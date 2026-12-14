@@ -85,6 +85,11 @@
       <span class="code">Mika affection +1</span>, and whose scene it leads to. Choices that run custom code may get no note.
     </p>
     <p>
+      With <b>See all</b> on, picking a choice first plays the other answers, goes back, then plays yours, so one
+      playthrough shows them all. It works where the answers come back to the same story, not where they split into
+      separate routes.
+    </p>
+    <p>
       In the game, a Walkthrough button opens a menu to change values, open every route and rename your character. Notes and
       colours can each be switched off there.
     </p>

@@ -14,6 +14,7 @@ pub mod renpy_walk;
 pub mod renpy_sign;
 mod rpgmaker;
 pub mod rpgmaker_gallery;
+pub mod web_walk;
 mod xml;
 
 use emend_tree::{Kind, Tree, Value, ValueError};

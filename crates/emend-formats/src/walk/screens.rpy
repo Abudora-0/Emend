@@ -48,16 +48,32 @@ screen zz_emend_walkthrough():
     zorder 999
     style_prefix "zz_emend"
 
+    $ zz_emend_walk.tidy()
+
     if zz_emend_walk.in_menu() and not persistent.zz_emend_hints_off and not zz_emend_walk.UI["open"]:
         add zz_emend_walk.Hints()
 
     if zz_emend_walk.UI["open"] and not _in_replay:
         use zz_emend_menu
     elif not _in_replay:
-        textbutton "Walkthrough":
+        hbox:
             align (1.0, 0.0)
             offset (-12, 12)
-            action Function(zz_emend_walk.ui, "open", True)
+            spacing 8
+            $ status = zz_emend_walk.status()
+            if status:
+                frame:
+                    style "default"
+                    background "#171b24"
+                    padding (14, 6)
+                    text status substitute False
+            if zz_emend_walk.TOUR["stack"]:
+                textbutton "Next" action Function(zz_emend_walk.skip_one)
+                textbutton "Stop" action Function(zz_emend_walk.stop_all)
+            elif zz_emend_walk.in_menu():
+                textbutton ("See all: on" if persistent.zz_emend_see_all else "See all: off"):
+                    action ToggleField(persistent, "zz_emend_see_all")
+            textbutton "Walkthrough" action Function(zz_emend_walk.ui, "open", True)
 
 screen zz_emend_menu():
     style_prefix "zz_emend"
@@ -111,6 +127,9 @@ screen zz_emend_menu():
                             selected False
                         textbutton ("Choice colours: off" if persistent.zz_emend_colours_off else "Choice colours: on"):
                             action Function(zz_emend_walk.toggle_colours)
+                        textbutton ("See all: on" if persistent.zz_emend_see_all else "See all: off"):
+                            action ToggleField(persistent, "zz_emend_see_all")
+                            selected False
 
             frame:
                 style "default"

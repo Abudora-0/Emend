@@ -12,7 +12,12 @@ const FILE: &str = "zz_emend_walkthrough.rpy";
 /// The parts of the script. Its screens sit on the overlay layer, which Ren'Py
 /// never saves, and nothing is added to the store, so saves made with it load
 /// without it. The Python is kept in plain files and indented into one block.
-const PYTHON: [&str; 3] = [include_str!("walk/effects.py"), include_str!("walk/story.py"), include_str!("walk/menu.py")];
+const PYTHON: [&str; 4] = [
+    include_str!("walk/effects.py"),
+    include_str!("walk/story.py"),
+    include_str!("walk/menu.py"),
+    include_str!("walk/seeall.py"),
+];
 const SCREENS: &str = include_str!("walk/screens.rpy");
 
 /// The script, with the names to show for variables. A name of "" hides one.
