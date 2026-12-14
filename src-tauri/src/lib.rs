@@ -3,6 +3,7 @@
 
 use base64::Engine;
 use emend_classify::{classify, rule_name, Guess, Lens, Options, Reason, Rule};
+use emend_formats::recap::{self, Recap, Since};
 use emend_formats::renpy_fix::{diagnose, position, Diagnosis, Finding, Script};
 use emend_formats::renpy_gallery;
 use emend_formats::renpy_rescue::{self, assess, belongs, Fix, Rescue};
@@ -201,6 +202,8 @@ struct Health {
     detail: Option<String>,
     engine: Option<String>,
     thumbnail: Option<String>,
+    /// The game version the save records.
+    version: Option<String>,
 }
 
 fn data_url(png: &[u8]) -> String {
@@ -218,10 +221,76 @@ async fn save_health(path: PathBuf) -> CmdResult<Health> {
                 detail: gate.err(),
                 engine: Some(doc.info().engine.clone()),
                 thumbnail: doc.thumbnail().as_deref().map(data_url),
+                version: recap::renpy_version(&bytes),
             }
         }
-        Err(e) => Health { status: "unsupported", detail: Some(e.to_string()), engine: None, thumbnail: None },
+        Err(e) => Health { status: "unsupported", detail: Some(e.to_string()), engine: None, thumbnail: None, version: None },
     })
+}
+
+#[derive(Serialize)]
+struct RecapOut {
+    path: PathBuf,
+    save_dir: PathBuf,
+    slot: String,
+    game: String,
+    engine: String,
+    thumbnail: Option<String>,
+    #[serde(flatten)]
+    recap: Recap,
+    /// The version of the game installed now.
+    installed_version: Option<String>,
+    since: Option<Since>,
+    /// Whether the installed RPG Maker game is the one that made the save.
+    same_build: Option<bool>,
+    /// A Ren'Py save whose game folder is not known yet.
+    wants_game_dir: bool,
+}
+
+/// What a save says about where the player left off. Nothing is written.
+#[tauri::command]
+async fn recap(state: State<'_, AppState>, path: PathBuf) -> CmdResult<RecapOut> {
+    let bytes = fs::read(&path).map_err(err)?;
+    let doc = open(&path, &bytes).map_err(err)?;
+    let game = game_of(&path, doc.as_ref()).ok_or("could not read the save folder")?;
+    let save_dir = game.save_dir.clone();
+    let file_name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let modified = fs::metadata(&path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs());
+    let mut out = RecapOut {
+        slot: emend_library::slot_name(&file_name),
+        game: game.name,
+        engine: doc.info().engine.clone(),
+        thumbnail: doc.thumbnail().as_deref().map(data_url),
+        recap: Recap::default(),
+        installed_version: None,
+        since: None,
+        same_build: None,
+        wants_game_dir: false,
+        save_dir,
+        path,
+    };
+    match doc.info().format {
+        "renpy-save" => {
+            let script = match game_dir_for(&state, &out.save_dir) {
+                Some(dir) => Some(script_for(&state, &dir, false).await?).filter(|s| !s.is_empty()),
+                None => None,
+            };
+            out.recap = recap::renpy(&bytes, script.as_deref()).map_err(err)?;
+            out.wants_game_dir = script.is_none();
+            if let Some(script) = script {
+                out.installed_version = script.version.clone();
+                out.since = out.recap.saved.or(modified).and_then(|at| recap::since(&bytes, &script, at));
+            }
+        }
+        "rpgmaker" => (out.recap, out.same_build) = recap::rpgmaker(&out.path, doc.tree()),
+        _ => {}
+    }
+    out.recap.saved = out.recap.saved.or(modified);
+    Ok(out)
 }
 
 #[derive(Serialize)]
@@ -1693,6 +1762,7 @@ pub fn run() {
             remove_folder,
             set_removed,
             save_health,
+            recap,
             open_save,
             close_save,
             check_value,

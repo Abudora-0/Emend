@@ -74,6 +74,8 @@ const REPO = "Abudora-0/Emend";
       if (installer) {
         links.forEach((a) => (a.href = installer.browser_download_url));
         if (meta) meta.textContent = `${latest.tag_name} / ${size(installer.size)}`;
+        const version = document.querySelector("[data-release-version]");
+        if (version) version.textContent = latest.tag_name;
       }
 
       box.replaceChildren(
@@ -127,4 +129,75 @@ const REPO = "Abudora-0/Emend";
       );
     })
     .catch(() => {});
+})();
+
+/* Walkthrough demo: with See all on, the other answers play first and are undone. */
+(() => {
+  const box = document.getElementById("w-choices");
+  if (!box) return;
+  const all = document.getElementById("w-all");
+  const log = document.getElementById("w-log");
+  const mira = document.getElementById("w-mira");
+  const route = document.getElementById("w-route");
+  const choices = [...box.querySelectorAll(".choice")];
+  let timers = [];
+
+  const show = (choice) => {
+    mira.textContent = 64 + Number(choice?.dataset.mira ?? 0);
+    route.textContent = choice?.dataset.route ?? "open";
+  };
+  const text = (choice) => choice.querySelector("span").textContent;
+
+  function play(picked) {
+    timers.forEach(clearTimeout);
+    timers = [];
+    choices.forEach((c) => c.classList.remove("playing", "undone"));
+    show();
+
+    const others = all.checked ? choices.filter((c) => c !== picked) : [];
+    const steps = others.map((c) => () => {
+      choices.forEach((o) => o.classList.toggle("playing", o === c));
+      show(c);
+      log.textContent = `Playing another answer: "${text(c)}"`;
+    });
+    if (others.length) {
+      steps.push(() => {
+        choices.forEach((c) => c.classList.remove("playing"));
+        others.forEach((c) => c.classList.add("undone"));
+        show();
+        log.textContent = "Back at the choice. Their changes are undone.";
+      });
+    }
+    steps.push(() => {
+      picked.classList.add("playing");
+      show(picked);
+      log.textContent = others.length ? "Playing your answer. Only this one counts." : "Your answer is played.";
+    });
+    steps.forEach((step, i) => timers.push(setTimeout(step, i * 1300)));
+  }
+
+  choices.forEach((c) => c.addEventListener("click", () => play(c)));
+})();
+
+/* Mark the section in view in the nav, and draw the footer strike when it arrives. */
+(() => {
+  const links = new Map(
+    [...document.querySelectorAll('.nav nav a[href^="#"]')].map((a) => [a.hash.slice(1), a]),
+  );
+  const spy = new IntersectionObserver(
+    (entries) => {
+      for (const e of entries) links.get(e.target.id)?.classList.toggle("on", e.isIntersecting);
+    },
+    { rootMargin: "-40% 0px -55% 0px" },
+  );
+  links.forEach((_, id) => spy.observe(document.getElementById(id)));
+
+  const giant = document.querySelector(".giant");
+  if (!giant) return;
+  giant.classList.add("armed");
+  new IntersectionObserver(([e], o) => {
+    if (!e.isIntersecting) return;
+    giant.classList.add("seen");
+    o.disconnect();
+  }, { threshold: 0.6 }).observe(giant);
 })();

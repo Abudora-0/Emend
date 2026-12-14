@@ -37,6 +37,9 @@ pub struct Script {
     pub trees: Vec<crate::renpy_trace::Tree>,
     /// The label each compiled statement belongs to.
     pub node_label: HashMap<(String, i64, i64), String>,
+    /// The compiled lines of dialogue in the game's own scripts, without
+    /// translations.
+    pub said: Vec<(String, i64, i64)>,
     /// Functions defined with `def`.
     pub defs: HashSet<String>,
     /// `(variable, shown name)` for each `Character` the game defines.
@@ -249,18 +252,17 @@ impl Script {
                 PObj::Inst { class, .. } if class.starts_with("renpy.ast.") => {
                     let a = attrs(&p, id);
                     let text = |k: &str| a.get(k).and_then(|&v| str_of(&p, v));
-                    let int = |k: &str| a.get(k).and_then(|&v| int_of(&p, v));
-                    // Ren'Py 8.2 and later keep a statement's name in three fields.
-                    if let (Some(f), Some(x), Some(y)) = (text("filename"), int("name_version"), int("name_serial")) {
-                        self.nodes.insert((f.to_string(), x, y));
+                    if let Some(key) = statement_name(&p, &a) {
+                        if !self.in_engine
+                            && matches!(class.as_str(), "renpy.ast.Say" | "renpy.ast.TranslateSay")
+                            && !key.0.starts_with("game/tl/")
+                        {
+                            self.said.push(key.clone());
+                        }
+                        self.nodes.insert(key);
                     }
                     let name = a.get("_name").or_else(|| a.get("name")).copied();
                     match name.map(|n| &p.objs[n]) {
-                        Some(PObj::Tuple(t)) if t.len() == 3 => {
-                            if let (Some(f), Some(x), Some(y)) = (str_of(&p, t[0]), int_of(&p, t[1]), int_of(&p, t[2])) {
-                                self.nodes.insert((f.to_string(), x, y));
-                            }
-                        }
                         Some(PObj::Scalar { value: Value::Str(s), .. }) if class == "renpy.ast.Label" => {
                             self.labels.insert(s.clone());
                             let mut under = Vec::new();
@@ -292,6 +294,30 @@ impl Script {
                     }
                 }
                 _ => {}
+            }
+        }
+        self.add_flat_labels(&p);
+    }
+
+    /// A label written without an indented block owns the statements after it.
+    fn add_flat_labels(&mut self, p: &Pickle) {
+        let PObj::Tuple(parts) = &p.objs[p.root] else { return };
+        let Some(PObj::List(statements)) = parts.get(1).map(|&l| &p.objs[l]) else { return };
+        let mut label = None;
+        for &statement in statements {
+            let class = match &p.objs[statement] {
+                PObj::Inst { class, .. } => class.as_str(),
+                _ => continue,
+            };
+            if class == "renpy.ast.Label" {
+                let a = attrs(p, statement);
+                label = a.get("_name").or_else(|| a.get("name")).and_then(|&n| str_of(p, n));
+            } else if let Some(label) = label {
+                let mut under = Vec::new();
+                names_under(p, statement, &mut under);
+                for key in under {
+                    self.node_label.entry(key).or_insert_with(|| label.to_string());
+                }
             }
         }
     }
@@ -786,6 +812,19 @@ fn shares_statement(p: &Pickle, script: &Script) -> bool {
     })
 }
 
+/// A compiled statement's name, `(file, version, serial)`. Ren'Py 8.2 and
+/// later keep it in three fields, older ones in a tuple.
+fn statement_name(p: &Pickle, a: &HashMap<String, Id>) -> Option<(String, i64, i64)> {
+    let (file, version, serial) = match (a.get("filename"), a.get("name_version"), a.get("name_serial")) {
+        (Some(&f), Some(&v), Some(&s)) => (f, v, s),
+        _ => match &p.objs[*a.get("_name").or_else(|| a.get("name"))?] {
+            PObj::Tuple(t) if t.len() == 3 => (t[0], t[1], t[2]),
+            _ => return None,
+        },
+    };
+    Some((str_of(p, file)?.to_string(), int_of(p, version)?, int_of(p, serial)?))
+}
+
 /// The name of every statement nested under `root`.
 fn names_under(p: &Pickle, root: Id, out: &mut Vec<(String, i64, i64)>) {
     let mut stack = vec![root];
@@ -799,14 +838,7 @@ fn names_under(p: &Pickle, root: Id, out: &mut Vec<(String, i64, i64)>) {
             PObj::Dict(e) => stack.extend(e.iter().flat_map(|&(k, v)| [k, v])),
             PObj::Inst { class, args, state, items, entries } => {
                 if class.starts_with("renpy.ast.") {
-                    let a = attrs(p, i);
-                    if let (Some(f), Some(x), Some(y)) = (
-                        a.get("filename").and_then(|&v| str_of(p, v)),
-                        a.get("name_version").and_then(|&v| int_of(p, v)),
-                        a.get("name_serial").and_then(|&v| int_of(p, v)),
-                    ) {
-                        out.push((f.to_string(), x, y));
-                    }
+                    out.extend(statement_name(p, &attrs(p, i)));
                 }
                 stack.extend(state.iter().chain(args.iter()).chain(items.iter()));
                 stack.extend(entries.iter().flat_map(|&(k, v)| [k, v]));

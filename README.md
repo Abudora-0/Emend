@@ -127,6 +127,17 @@ For **Ren'Py**, the Mods tab adds `game/zz_emend_gallery.rpy`. The game's galler
 
 For **RPG Maker MV and MZ**, Emend reads the maps in the game's `data` folder that look like a recollection room and lists the switches and variables their scenes wait for. Stage what is missing in a save, review it and write it like any other edit, with a restore point.
 
+### Where was I? (experimental)
+
+For the game you put down months ago. **Where was I?** on a game in the Library opens its newest save, and the button under the game list takes any save file. Clicking a save's picture does the same for that save. It shows:
+
+- the game version the save was made with, and the version installed now,
+- when it was saved, how long you had played and the scene or map you stopped in,
+- the screen as it was, and the last lines you read,
+- with the game folder known, how many lines of dialogue were added or rewritten after that save, and in which scenes.
+
+Version, play time and last lines come from what the save records, so they are missing where a game leaves them out. RPG Maker saves hold no version number: Emend shows the map and play time, and says whether the installed game is the one that made the save. Other formats show only the date. The count of new lines relies on the times Ren'Py stamps into compiled scripts, so it is left out when a game was rebuilt from scratch or built with a wrong clock. Nothing is written.
+
 ### Save names (experimental)
 
 In the Library, **Name** puts a name and a note on any save, for every engine. Emend keeps them on your computer and does not change the save. If the game later saves over that slot, the name dialog says so.

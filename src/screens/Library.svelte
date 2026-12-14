@@ -4,11 +4,14 @@
   import { ago, bytes, when } from "../lib/format";
   import { app } from "../lib/store.svelte";
   import EngineLogo from "../lib/EngineLogo.svelte";
+  import RecapDialog from "../lib/Recap.svelte";
 
   let chosen = $state<string | null>(null);
   let health = $state<Record<string, Health | "loading">>({});
   let restoreOpen = $state(false);
   let restorePoints = $state<Backup[]>([]);
+
+  let recapOf = $state<string | null>(null);
 
   let naming = $state<SaveEntry | null>(null);
   let name = $state("");
@@ -29,7 +32,7 @@
       health[s.path] = "loading";
       api.saveHealth(s.path).then(
         (h) => (health[s.path] = h),
-        (e) => (health[s.path] = { status: "unsupported", detail: errorText(e), engine: null, thumbnail: null }),
+        (e) => (health[s.path] = { status: "unsupported", detail: errorText(e), engine: null, thumbnail: null, version: null }),
       );
     }
   });
@@ -56,6 +59,16 @@
       ],
     });
     if (typeof file === "string") app.open(file);
+  }
+
+  /** The save the player made last, which is where they left off. */
+  const newest = $derived(
+    game?.saves.filter((s) => s.file_name !== "persistent").sort((a, b) => b.modified - a.modified)[0],
+  );
+
+  async function recapFile() {
+    const file = await openDialog({ title: "Pick a save file" });
+    if (typeof file === "string") recapOf = file;
   }
 
   async function showRestore() {
@@ -138,6 +151,7 @@
       {/each}
     </div>
     <div class="commands">
+      <button class="btn wide" title="Pick any save file to see its game version and where it stopped" onclick={recapFile}>Where was I?</button>
       <button class="btn" onclick={addFolder}>Add folder</button>
       <button class="btn" onclick={openFile}>Open a file</button>
     </div>
@@ -152,6 +166,9 @@
           <span class="about">{game.engine}, {plural(game.saves.length, "save")}, {ago(game.last_played)}</span>
           <span class="path" title={game.save_dir}>{game.save_dir}</span>
         </div>
+        {#if newest}
+          <button class="btn small primary" title="The game version, scene and last lines of your newest save" onclick={() => (recapOf = newest.path)}>Where was I?</button>
+        {/if}
         <button class="btn small" title="Take this game out of the list. No file is deleted." onclick={() => app.removeGame(game)}>Remove from library</button>
       </div>
       <div class="table" role="table">
@@ -164,16 +181,19 @@
             {@const p = pill(h)}
             {@const label = labels[s.path]}
             <div class="row" role="row">
-              <span class="thumb">
+              <button class="thumb" title="Where was I in this save?" aria-label="Where was I in {s.slot}" disabled={p.cls === "bad" || s.file_name === "persistent"} onclick={() => (recapOf = s.path)}>
                 {#if h && h !== "loading" && h.thumbnail}<img src={h.thumbnail} alt="" />{/if}
-              </span>
+              </button>
               <span class="slot">
                 <span title={s.file_name}>{s.slot}</span>
                 {#if label}
                   <span class="label" title={label.note}>{label.name || label.note}</span>
                 {/if}
               </span>
-              <span class="soft">{when(s.modified)}</span>
+              <span class="soft">
+                {when(s.modified)}
+                {#if h && h !== "loading" && h.version}<span class="ver" title="Game version">v {h.version}</span>{/if}
+              </span>
               <span class="soft">{bytes(s.size)}</span>
               <span><span class="pill {p.cls}" title={h && h !== "loading" ? (h.detail ?? "") : ""}>{p.text}</span></span>
               <span class="right">
@@ -209,6 +229,10 @@
     </div>
   </section>
 </div>
+
+{#if recapOf}
+  <RecapDialog path={recapOf} onclose={() => (recapOf = null)} />
+{/if}
 
 {#if naming}
   {@const old = labels[naming.path]}
@@ -294,6 +318,7 @@
   .under { font-size: 12px; color: var(--muted); white-space: nowrap; }
   .commands { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
   .commands .btn { height: 32px; padding: 0 8px; }
+  .commands .wide { grid-column: 1 / -1; }
   .detail { flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 20px 24px 12px; gap: 16px; }
   .game-h { display: flex; align-items: center; gap: 16px; min-width: 0; }
   .game-h .title { flex: 1; }
@@ -308,7 +333,9 @@
   .rows { flex: 1; min-height: 0; overflow-y: auto; }
   .row { display: grid; grid-template-columns: 76px minmax(0, 1fr) 128px 64px 92px 140px; align-items: center; height: 54px; padding: 0 14px; border-bottom: 1px solid var(--line-soft); }
   .row.head { height: 34px; flex: none; background: var(--panel); border-bottom-color: var(--line); font-size: 12px; font-weight: 600; color: var(--muted); }
-  .thumb { width: 64px; height: 36px; border-radius: 4px; background: var(--raised); border: 1px solid var(--line-strong); overflow: hidden; }
+  .thumb { width: 64px; height: 36px; padding: 0; border-radius: 4px; background: var(--raised); border: 1px solid var(--line-strong); overflow: hidden; }
+  .thumb:hover:not(:disabled) { border-color: var(--bone); }
+  .ver { display: block; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .slot { min-width: 0; padding-right: 12px; display: flex; flex-direction: column; font-weight: 600; font-size: 13.5px; }
   .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; font-size: 12px; color: var(--butter); }
