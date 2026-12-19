@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Fold from "./Fold.svelte";
+  import Loading from "./Loading.svelte";
   import { api, errorText, type Walkthrough, type WalkName } from "./api";
   import { app } from "./store.svelte";
 
@@ -8,6 +10,7 @@
   let loading = $state(false);
   let failure = $state<string | null>(null);
   let busy = $state(false);
+  let all = $state(false);
   let filter = $state("");
 
   $effect(() => {
@@ -66,7 +69,7 @@
 {#if failure}
   <p class="msg error">{failure}</p>
 {:else if !out}
-  <p class="muted">Reading the game's script. Large games take a few seconds.</p>
+  <Loading title="Reading the game's script" hint="Large games take a few seconds." />
 {:else if !out.game_dir}
   <div class="card">
     <div class="head"><span class="ftitle">Where is {game} installed?</span></div>
@@ -79,24 +82,33 @@
       <span class="ftitle">Walkthrough hints</span>
       <span class="tag unsure">Untested</span>
     </div>
-    <p>
-      Adds one script to the game. Each choice is coloured: green when it helps, red when something drops or a route or
-      scene is missed, yellow when it changes nothing that matters. A note beside it says what changes, such as
-      <span class="code">Mika affection +1</span>, and whose scene it leads to. Choices that run custom code may get no note.
-    </p>
-    <p>
-      With <b>See all</b> on, picking a choice first plays the other answers, goes back, then plays yours, so one
-      playthrough shows them all. It works where the answers come back to the same story, not where they split into
-      separate routes.
-    </p>
-    <p>
-      In the game, a Walkthrough button opens a menu to change values, open every route and rename your character. Notes and
-      colours can each be switched off there.
-    </p>
-    <p>
-      The game reads its own script as you play, so an update needs no new copy. Removing it takes the one file out again,
-      and saves made with it still load.
-    </p>
+    <p>Colours every choice in the game and says what it changes, such as <span class="code">Mika affection +1</span>.</p>
+    <ul class="legend" aria-label="Colours">
+      <li><i style:background="#2dff6e"></i>Helps</li>
+      <li><i style:background="#ff3434"></i>Loses something</li>
+      <li><i style:background="#b83a52"></i>Closes a path</li>
+      <li><i style:background="#ffe600"></i>Changes nothing</li>
+      <li><i style:background="#c86bff"></i>Gallery scene, starred</li>
+    </ul>
+    <Fold title="How this works">
+      <p>
+        Adds one script to the game. A note beside each choice says what changes and whose scene it leads to. Choices that run
+        custom code may get no note.
+      </p>
+      <p>
+        When two answers lead to different scenes that join up again later, a <b>Both</b> choice appears below the answers. It
+        plays the upper scene, then the lower, then the story carries on. With <b>See all</b> on, every pick first plays the
+        other answers, so one playthrough shows them all. Answers that split into separate routes are left alone.
+      </p>
+      <p>
+        In the game, a Walkthrough button opens a menu to change values, open every route and rename your character. Notes and
+        colours can each be switched off there.
+      </p>
+      <p>
+        The game reads its own script as you play, so an update needs no new copy. Removing it takes the one file out again,
+        and saves made with it still load.
+      </p>
+    </Fold>
     <div class="act">
       <button class="btn small" class:primary={!out.installed} onclick={() => set(!out!.installed)} disabled={busy}>
         {busy ? "Working..." : out.installed ? "Remove from game" : "Add to game"}
@@ -117,7 +129,7 @@
           <input class="field find" bind:value={filter} placeholder="Find" aria-label="Find a name" />
         {/if}
       </div>
-      {#each shown as n (n.var)}
+      {#each (all ? shown : shown.slice(0, 8)) as n (n.var)}
         <div class="row">
           <span class="mono var" title={n.var}>{n.var}</span>
           <input class="field" value={n.name} placeholder="hidden" aria-label={`Name for ${n.var}`} onchange={(e) => rename(n, e.currentTarget.value)} />
@@ -127,6 +139,9 @@
       {:else}
         <p>No name matches that.</p>
       {/each}
+      {#if shown.length > 8}
+        <button class="link more" onclick={() => (all = !all)}>{all ? "Show fewer" : `Show ${shown.length - 8} more`}</button>
+      {/if}
     </div>
   {:else}
     <p class="muted">Emend found no choices that change a value it can read, so the notes would stay empty.</p>
@@ -134,6 +149,10 @@
 {/if}
 
 <style>
+  .legend { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px 18px; font-size: 12.5px; color: var(--text-soft); }
+  .legend li { display: flex; align-items: center; gap: 7px; }
+  .legend i { width: 10px; height: 10px; border-radius: 50%; }
+  .more { align-self: flex-start; margin-top: 4px; }
   .read { margin-left: auto; }
   .names { gap: 6px; }
   .top { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }

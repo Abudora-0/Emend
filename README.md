@@ -13,7 +13,7 @@
   <a href="https://github.com/Abudora-0/Emend/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/Abudora-0/Emend?style=flat-square&color=f2d46b&labelColor=171b2b"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-ece8dc?style=flat-square&labelColor=171b2b"></a>
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-7fc6f2?style=flat-square&labelColor=171b2b">
-  <img alt="Offline, no telemetry" src="https://img.shields.io/badge/network-none-8ee3b4?style=flat-square&labelColor=171b2b">
+  <img alt="Offline by default, no telemetry" src="https://img.shields.io/badge/network-off%20by%20default-8ee3b4?style=flat-square&labelColor=171b2b">
   <img alt="Tauri 2, Rust, Svelte 5" src="https://img.shields.io/badge/built%20with-Tauri%202%20%C2%B7%20Rust%20%C2%B7%20Svelte%205-c9a8f2?style=flat-square&labelColor=171b2b">
 </p>
 
@@ -182,7 +182,8 @@ Some games encrypt their own saves with a key only they have (Easy Save 3 `*.es3
 
 - Nothing in a save is executed. Pickles are read by a symbolic VM that never imports or calls anything.
 - Ren'Py 7.6 and 8.1+ sign saves and persistent data with the player's key in `RenPy/tokens/security_keys.txt`. Emend signs an edited file again only when that key already trusted the original, so the game loads it without asking. A save signed by someone else keeps its old signature, and the game still asks first. A signed persistent file that Emend cannot sign again opens read-only, because the game would discard it.
-- There is no network access, no telemetry and no account.
+- There is no telemetry and no account. Emend makes no network connections unless you turn on Ask AI and press Send.
+- Ask AI, in Save Fix, is for errors Emend cannot fix itself. It sends the game's error, the shape of the values it names and the game's lines that set them to Groq or OpenRouter with your own free key, after showing you the text. The answer can only set values or add the game's own objects to lists, never run code, and it is applied by one removable file in the game folder once you approve it.
 
 ## Build from source
 
@@ -217,7 +218,7 @@ site                    landing page, deployed to Vercel
 
 - No em dashes anywhere in project files: code, comments, docs, UI text.
 - Commit history has no AI authors or co-authors and no tool attribution.
-- Fully offline. Parsers never execute code found in a save.
+- Offline unless the user turns on Ask AI. Parsers never execute code found in a save.
 
 ## License
 

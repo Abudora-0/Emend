@@ -8,6 +8,7 @@ mod renpy;
 pub mod recap;
 pub mod renpy_fix;
 pub mod renpy_gallery;
+pub mod renpy_repair;
 mod renpy_helpers;
 pub mod renpy_rescue;
 pub mod renpy_trace;

@@ -1,11 +1,14 @@
 //! Tauri command handlers. Each one forwards to the core crates; no save logic
 //! lives here.
 
+mod ai;
+
 use base64::Engine;
 use emend_classify::{classify, rule_name, Guess, Lens, Options, Reason, Rule};
 use emend_formats::recap::{self, Recap, Since};
 use emend_formats::renpy_fix::{diagnose, position, Diagnosis, Finding, Script};
 use emend_formats::renpy_gallery;
+use emend_formats::renpy_repair;
 use emend_formats::renpy_rescue::{self, assess, belongs, Fix, Rescue};
 use emend_formats::renpy_trace::{num_text, parse_lock, status, Atom, Flow, Group, Val};
 use emend_formats::renpy_walk;
@@ -817,6 +820,8 @@ struct FixScan {
     unreadable: usize,
     saves: Vec<FixSave>,
     rescue: Option<Rescue>,
+    /// A repair from Ask AI is in the game folder.
+    ai_repair: bool,
 }
 
 /// Every Ren'Py save in `save_dir` as the screen lists it, and the diagnoses
@@ -877,6 +882,7 @@ async fn fix_scan(state: State<'_, AppState>, save_dir: PathBuf, rescan: bool) -
             unreadable: 0,
             saves: Vec::new(),
             rescue: None,
+            ai_repair: false,
         });
     };
     let script = script_for(&state, &game_dir, rescan).await?;
@@ -890,6 +896,7 @@ async fn fix_scan(state: State<'_, AppState>, save_dir: PathBuf, rescan: bool) -
     Ok(FixScan {
         chosen,
         rescue: Some(rescue),
+        ai_repair: renpy_repair::installed(&game_dir),
         game_dir: Some(game_dir),
         game_version: script.version.clone(),
         files: script.files,
@@ -897,6 +904,110 @@ async fn fix_scan(state: State<'_, AppState>, save_dir: PathBuf, rescan: bool) -
         unreadable: script.unreadable,
         saves,
     })
+}
+
+fn ai_path(state: &AppState) -> PathBuf {
+    state.config_path.with_file_name("ai.json")
+}
+
+#[tauri::command]
+fn ai_settings(state: State<'_, AppState>) -> ai::SettingsView {
+    ai::Settings::load(&ai_path(&state)).view()
+}
+
+#[tauri::command]
+fn ai_enable(state: State<'_, AppState>, on: bool) -> CmdResult<ai::SettingsView> {
+    let mut settings = ai::Settings::load(&ai_path(&state));
+    settings.enabled = on;
+    settings.save(&ai_path(&state))?;
+    Ok(settings.view())
+}
+
+#[tauri::command]
+fn ai_account(state: State<'_, AppState>, provider: String, key: Option<String>, model: Option<String>) -> CmdResult<ai::SettingsView> {
+    let mut settings = ai::Settings::load(&ai_path(&state));
+    settings.set_account(&provider, key, model)?;
+    settings.save(&ai_path(&state))?;
+    Ok(settings.view())
+}
+
+/// The last error the game wrote down, with this PC's folders left out.
+fn last_error(game_dir: &Path) -> String {
+    let report = fs::read_to_string(game_dir.join("traceback.txt")).unwrap_or_default();
+    let mut text = renpy_repair::error_part(report.trim_start_matches('\u{feff}'));
+    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    for (folder, name) in [(game_dir.to_string_lossy().into_owned(), "<game>"), (home, "<user>")] {
+        if !folder.is_empty() {
+            text = text.replace(&folder, name).replace(&folder.replace('\\', "/"), name);
+        }
+    }
+    text
+}
+
+fn newest_save(save_dir: &Path) -> CmdResult<Box<dyn SaveDoc>> {
+    let newest = emend_library::saves_in(save_dir)
+        .into_iter()
+        .filter(|s| s.file_name.ends_with(".save"))
+        .max_by_key(|s| s.modified)
+        .ok_or("there is no save to read")?;
+    open(&newest.path, &fs::read(&newest.path).map_err(err)?).map_err(err)
+}
+
+#[derive(Serialize)]
+struct AiDraft {
+    error: String,
+    /// Exactly what Send would send, beside the fixed instructions.
+    request: String,
+    instructions: &'static str,
+}
+
+/// Puts together what would be sent for an error. Nothing leaves the PC here.
+#[tauri::command]
+async fn ai_prepare(state: State<'_, AppState>, save_dir: PathBuf, error: Option<String>) -> CmdResult<AiDraft> {
+    let game_dir = game_dir_for(&state, &save_dir).ok_or("the game folder is not known")?;
+    let error = error.unwrap_or_else(|| last_error(&game_dir));
+    let mut request = String::new();
+    if !error.trim().is_empty() {
+        let script = script_for(&state, &game_dir, false).await?;
+        let doc = newest_save(&save_dir)?;
+        request = renpy_repair::context(&error, doc.tree(), &script.sources);
+    }
+    Ok(AiDraft { error, request, instructions: renpy_repair::INSTRUCTIONS })
+}
+
+#[derive(Serialize)]
+struct AiStep {
+    step: renpy_repair::Step,
+    text: String,
+}
+
+#[derive(Serialize)]
+struct AiAnswer {
+    provider: &'static str,
+    explanation: String,
+    steps: Vec<AiStep>,
+}
+
+#[tauri::command]
+async fn ai_ask(state: State<'_, AppState>, save_dir: PathBuf, request: String) -> CmdResult<AiAnswer> {
+    let settings = ai::Settings::load(&ai_path(&state));
+    let (provider, advice) = tauri::async_runtime::spawn_blocking(move || settings.ask(&request)).await.map_err(err)??;
+    renpy_repair::check_names(&advice.steps, newest_save(&save_dir)?.tree()).map_err(err)?;
+    let steps = advice.steps.into_iter().map(|step| AiStep { text: step.describe(), step }).collect();
+    Ok(AiAnswer { provider, explanation: advice.explanation, steps })
+}
+
+/// Adds an approved repair to the game folder. The saves are not touched.
+#[tauri::command]
+fn ai_apply(state: State<'_, AppState>, save_dir: PathBuf, steps: Vec<renpy_repair::Step>) -> CmdResult<()> {
+    let game_dir = game_dir_for(&state, &save_dir).ok_or("the game folder is not known")?;
+    renpy_repair::install(&game_dir, &steps).map_err(err)
+}
+
+#[tauri::command]
+fn ai_remove(state: State<'_, AppState>, save_dir: PathBuf) -> CmdResult<()> {
+    let game_dir = game_dir_for(&state, &save_dir).ok_or("the game folder is not known")?;
+    renpy_repair::remove(&game_dir).map_err(err)
 }
 
 #[derive(Serialize)]
@@ -1795,6 +1906,13 @@ pub fn run() {
             open_game,
             fix_write,
             rescue_set,
+            ai_settings,
+            ai_enable,
+            ai_account,
+            ai_prepare,
+            ai_ask,
+            ai_apply,
+            ai_remove,
             trace,
             walkthrough,
             walkthrough_set,

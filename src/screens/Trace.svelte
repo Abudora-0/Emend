@@ -1,5 +1,9 @@
 <script lang="ts">
+  import ScreenHeader from "../lib/ScreenHeader.svelte";
   import EngineLogo from "../lib/EngineLogo.svelte";
+  import RescanButton from "../lib/RescanButton.svelte";
+  import Loading from "../lib/Loading.svelte";
+  import Fold from "../lib/Fold.svelte";
   import { api, errorText, type Effect, type TraceAtom, type TraceChoice, type TraceOut } from "../lib/api";
   import { app } from "../lib/store.svelte";
 
@@ -98,18 +102,27 @@
     return { total, text: `The check needs ${num(g.need)} but the choices ahead only reach ${num(total)}. Staging the value skips the gap.` };
   }
 
+  const STEPS = ["Pick a goal", "See what is missing", "Stage it in the Editor"];
+  const step = $derived(!out ? 1 : app.staged.length ? 3 : 2);
+
   const subtitle = $derived([doc?.game.name, out?.game_dir ? "read from the game folder" : null].filter(Boolean).join(" / "));
 </script>
 
-<div class="sub">
-  <EngineLogo engine={doc?.game.engine} name={doc?.game.name ?? "?"} />
-  <div class="title">
-    <span class="h">Trace</span>
-    <span class="mono muted">{subtitle || "No save open"}</span>
-  </div>
-  <span class="beta">Beta</span>
-  <span class="pill first">Ren'Py first</span>
-</div>
+<ScreenHeader title="Trace" subtitle={subtitle || "No save open"} back>
+  {#snippet lead()}<EngineLogo engine={doc?.game.engine} name={doc?.game.name ?? "?"} size={40} />{/snippet}
+  {#snippet actions()}
+    {#if doc && renpy}<RescanButton busy={loading} onclick={() => load(doc.session, goal, true)} />{/if}
+  {/snippet}
+  {#snippet tabs()}
+    {#if out?.goals.length}
+      <ol class="steps" aria-label="Steps">
+        {#each STEPS as s, i (s)}
+          <li class:done={step > i + 1} class:now={step === i + 1}><span class="n">{step > i + 1 ? "\u2713" : i + 1}</span>{s}</li>
+        {/each}
+      </ol>
+    {/if}
+  {/snippet}
+</ScreenHeader>
 
 {#if !doc || !renpy}
   <div class="empty">
@@ -131,7 +144,7 @@
 {:else if failure}
   <div class="empty"><p class="msg error">{failure}</p></div>
 {:else if loading && !out}
-  <div class="empty"><p class="muted">Reading the game's script. Large games take a few seconds.</p></div>
+  <Loading title="Reading the game's script" hint="Large games take a few seconds." />
 {:else if out && !out.goals.length}
   <div class="empty">
     <p class="h">No ending checks found.</p>
@@ -169,21 +182,10 @@
         {/if}
       </section>
 
-      <div class="stage">
-        <button class="btn primary big" onclick={() => app.stageAll(stageable)} disabled={!stageable.length}>
-          {stageable.length ? `Stage ${stageable.length === 1 ? "this change" : `these ${stageable.length} changes`} in Editor` : "Nothing to stage"}
-        </button>
-        {#if stageable.length}
-          <p class="hint">{planText}</p>
-        {:else if !out.atoms.some((a) => a.state === "short" || a.state === "unset")}
-          <p class="hint">This save already meets every condition Trace can read.</p>
-        {/if}
-        {#if missing.length}
-          <p class="hint">
-            {missing.map((a) => a.var).join(", ")} {missing.length === 1 ? "is" : "are"} not a value this save holds, so Emend cannot stage {missing.length === 1 ? "it" : "them"}.
-          </p>
-        {/if}
-      </div>
+      <Fold title="How Trace works">
+        <p>Trace reads the game's script, finds the check that decides an ending, and lists the choices that move the numbers it needs.</p>
+        <p>It never changes your save. Staging only queues edits for you to review.</p>
+      </Fold>
     </div>
 
     <div class="right">
@@ -225,22 +227,47 @@
           {/each}
           <p class="hint faint">An estimate: it adds the best pick of each menu ahead of the save.</p>
         </section>
-        <section class="card">
-          <div class="eyebrow">How sure this is</div>
+        <Fold title="How sure this is">
           <ul class="sure">
             <li>Read {out.files} script {out.files === 1 ? "file" : "files"}.</li>
             {#if out.custom_menus}<li>{out.custom_menus} {out.custom_menus === 1 ? "menu uses" : "menus use"} custom code and {out.custom_menus === 1 ? "was" : "were"} skipped.</li>{/if}
             <li>{out.random ? `${out.random} random ${out.random === 1 ? "event" : "events"} on this route, so a pick can still fall either way.` : "No random events found on this route."}</li>
           </ul>
           <div class="shield"><b>Spoiler shield on</b><span>Only choices and numbers are shown, never story text.</span></div>
-        </section>
+        </Fold>
       </div>
     </div>
+  </div>
+
+  <div class="bar">
+    <div class="barinfo">
+      {#if stageable.length}
+        <b>{stageable.length === 1 ? "1 change" : `${stageable.length} changes`} ready</b>
+        <span>{planText}</span>
+      {:else if !out.atoms.some((a) => a.state === "short" || a.state === "unset")}
+        <b>Nothing to change</b><span>This save already meets every condition Trace can read.</span>
+      {:else}
+        <b>Nothing to stage</b>
+        <span>{missing.length ? `${missing.map((a) => a.var).join(", ")} ${missing.length === 1 ? "is" : "are"} not a value this save holds.` : "Pick another goal."}</span>
+      {/if}
+    </div>
+    <button class="btn primary" onclick={() => app.stageAll(stageable)} disabled={!stageable.length}>
+      {stageable.length ? "Stage in Editor" : "Nothing to stage"}
+    </button>
   </div>
 {/if}
 
 <style>
-  .first { margin-left: auto; flex: none; border: 1px solid var(--line-strong); color: var(--muted); font-size: 11.5px; }
+  .steps { margin: 0; padding: 4px 0 12px; list-style: none; display: flex; gap: 22px; font-size: 12.5px; color: var(--muted); }
+  .steps li { display: flex; align-items: center; gap: 8px; }
+  .steps .n { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line-strong); font-size: 11px; font-weight: 600; }
+  .steps .now { color: var(--text); font-weight: 600; }
+  .steps .now .n { background: var(--bone); border-color: var(--bone); color: var(--on-bone); }
+  .steps .done .n { background: var(--raised); color: var(--progress); }
+  .bar { flex: none; display: flex; align-items: center; gap: 20px; padding: 12px 28px; border-top: 1px solid var(--line); background: var(--panel); }
+  .barinfo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; color: var(--muted); }
+  .barinfo b { color: var(--text); font-size: 13.5px; }
+  .bar .btn { height: 40px; padding: 0 22px; }
   .empty { margin: auto; max-width: 480px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
   .empty p { margin: 0; line-height: 1.5; }
   .empty .btn { margin-top: 8px; }
@@ -264,8 +291,6 @@
   .state.met { color: var(--progress); }
   .state.short { color: var(--butter); }
   .state.unknown { color: var(--muted); }
-  .stage { margin-top: auto; display: flex; flex-direction: column; gap: 10px; }
-  .big.btn { height: 44px; }
   .hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
   .hint.pad { padding: 4px 6px; }
   .hint.faint { color: var(--faint); }

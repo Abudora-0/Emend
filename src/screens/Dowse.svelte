@@ -1,5 +1,8 @@
 <script lang="ts">
+  import ScreenHeader from "../lib/ScreenHeader.svelte";
   import GamePicker from "../lib/GamePicker.svelte";
+  import Fold from "../lib/Fold.svelte";
+  import Spinner from "../lib/Spinner.svelte";
   import { api, errorText, type DowseOut, type DowseRow, type Game, type SaveEntry } from "../lib/api";
   import { delta, grouped, LENS, LENS_ORDER, when } from "../lib/format";
   import { app } from "../lib/store.svelte";
@@ -125,20 +128,23 @@
     if (await app.open(after.path)) app.search = name ?? "";
   }
 
+  const narrowing = $derived(!!(valueBefore.trim() || valueAfter.trim()));
+  /** Where the user is: 1 picks the saves, 2 reads what moved, 3 narrows it with values. */
+  const round = $derived(!result ? 1 : narrowing ? 3 : 2);
+  const STEPS = ["Pick two saves", "See what moved", "Narrow with a value"];
+
   const label = (s: SaveEntry) => `${s.slot}, ${when(s.modified)}`;
 </script>
 
-<div class="sub">
-  <div class="title">
-    <span class="h">Dowse</span>
-    <span class="mono muted">compare two saves and see what moved</span>
-  </div>
-  {#if saveFor(afterPath)}
-    <button class="btn small open" onclick={openAfter}>
-      Open {saveFor(afterPath)?.slot} in Editor{#if selected}, at {rows.find((r) => r.path === selected)?.name}{/if}
-    </button>
-  {/if}
-</div>
+<ScreenHeader title="Dowse" subtitle="Compare two saves and see what moved." back>
+  {#snippet actions()}
+    {#if saveFor(afterPath)}
+      <button class="btn small" onclick={openAfter}>
+        Open {saveFor(afterPath)?.slot} in Editor{#if selected}, at {rows.find((r) => r.path === selected)?.name}{/if}
+      </button>
+    {/if}
+  {/snippet}
+</ScreenHeader>
 
 {#if !games.length}
   <div class="empty">
@@ -168,13 +174,22 @@
         </label>
       </div>
 
+      <ol class="steps" aria-label="Progress">
+        {#each STEPS as s, i (s)}
+          <li class:done={round > i + 1} class:now={round === i + 1}><span class="n">{round > i + 1 ? "\u2713" : i + 1}</span>{s}</li>
+        {/each}
+      </ol>
+
       <div class="stats">
         {#if loading}
-          <span class="muted">Reading both saves...</span>
+          <Spinner size={14} /><span class="muted">Reading both saves</span>
         {:else if result}
           <span><b>{counts.changed}</b> changed</span>
           <span><b>{counts.added}</b> new</span>
           <span><b>{counts.removed}</b> removed</span>
+          {#if narrowing}
+            <span class="narrow">Narrowed to <b>{matches.length}</b> of {rows.length}</span>
+          {/if}
           {#if noise}
             <button class="link" onclick={() => (showNoise = !showNoise)}>
               {showNoise ? "Hide" : "Show"} {noise} engine variable{noise === 1 ? "" : "s"} {showNoise ? "" : "hidden as noise"}
@@ -189,7 +204,9 @@
           <span role="columnheader">Change</span><span role="columnheader">Guess</span>
         </div>
         <div class="rows">
-          {#if failure}
+          {#if loading}
+            {#each [0, 1, 2, 3, 4, 5] as k (k)}<div class="tr skel" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>{/each}
+          {:else if failure}
             <p class="msg error">{failure}</p>
           {:else if beforePath && beforePath === afterPath}
             <p class="msg">Pick two different saves.</p>
@@ -248,21 +265,29 @@
         {/if}
       </section>
 
-      <section>
-        <div class="eyebrow">How Dowse works</div>
+      <Fold title="How Dowse works">
         <ol>
           <li>Save the game as it is now.</li>
           <li>Do one thing in the game, such as buying an item.</li>
           <li>Save again in another slot.</li>
           <li>Compare the two slots here. Only what moved is shown.</li>
         </ol>
-      </section>
+      </Fold>
     </aside>
   </div>
 {/if}
 
 <style>
-  .open { margin-left: auto; }
+  .steps { margin: 0; padding: 0; list-style: none; display: flex; gap: 18px; font-size: 12.5px; color: var(--muted); }
+  .steps li { display: flex; align-items: center; gap: 8px; }
+  .steps .n { width: 20px; height: 20px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line-strong); font-size: 11px; font-weight: 600; }
+  .steps .now { color: var(--text); font-weight: 600; }
+  .steps .now .n { background: var(--bone); border-color: var(--bone); color: var(--on-bone); }
+  .steps .done .n { background: var(--raised); color: var(--progress); border-color: var(--line-strong); }
+  .narrow b { color: var(--text); font-family: var(--mono); font-weight: 500; }
+  .skel span { height: 12px; border-radius: 6px; background: var(--raised); opacity: 0.6; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: 0.25; } }
+
   .empty { margin: auto; text-align: center; }
   .empty p { margin: 0 0 6px; }
 
@@ -304,5 +329,5 @@
   .hit.on { border-color: var(--bone); }
   .hit-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 2px 0; border: 0; background: none; text-align: left; }
   .hit-main .mono { font-size: 12.5px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-soft); }
+  aside ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-soft); }
 </style>

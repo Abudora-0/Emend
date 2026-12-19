@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ScreenHeader from "../lib/ScreenHeader.svelte";
+  import Fold from "../lib/Fold.svelte";
   import EngineLogo from "../lib/EngineLogo.svelte";
   import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialog";
   import { api, errorText, type Lens, type Profile, type Rule, type Variable } from "../lib/api";
@@ -147,6 +149,7 @@
 </script>
 
 {#if !doc}
+  <ScreenHeader title="Profile" subtitle="Rules that sort a game's variables." back />
   <div class="empty">
     <p class="h">Profiles belong to a game.</p>
     <p class="muted">Open a save and its game's rules show here.</p>
@@ -157,17 +160,13 @@
     </div>
   </div>
 {:else}
-  <div class="sub">
-    <EngineLogo engine={doc.game.engine} name={doc.game.name} />
-    <div class="title">
-      <span class="h">Profile</span>
-      <span class="mono muted">{file}, saved on this computer</span>
-    </div>
-    <div class="actions">
+  <ScreenHeader title="Profile" subtitle="{doc.game.name}, rules saved in {file}" back>
+    {#snippet lead()}<EngineLogo engine={doc.game.engine} name={doc.game.name} size={40} />{/snippet}
+    {#snippet actions()}
       <button class="btn small" onclick={importProfile} disabled={!profile}>Import</button>
       <button class="btn small" onclick={exportProfile} disabled={!profile}>Export</button>
-    </div>
-  </div>
+    {/snippet}
+  </ScreenHeader>
 
   <div class="body">
     <div class="main">
@@ -202,10 +201,10 @@
           <button class="btn small primary" type="submit" disabled={!pattern.trim() || !profile}>Add rule</button>
         </form>
       </div>
-      <p class="note">
-        Rules only change how Smart mode groups variables. Classic always shows everything, and a rule never edits a save.
-        Separate several patterns with spaces; <span class="mono">*</span> matches anything.
-      </p>
+      <Fold title="How rules work">
+        <p>Rules only change how Smart mode groups variables. Classic always shows everything, and a rule never edits a save.</p>
+        <p>Separate several patterns with spaces; <span class="mono">*</span> matches anything.</p>
+      </Fold>
     </div>
 
     <aside>
@@ -240,7 +239,6 @@
   .empty { margin: auto; text-align: center; max-width: 460px; }
   .empty p { margin: 0 0 6px; }
   .picks { margin-top: 14px; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
-  .actions { margin-left: auto; display: flex; gap: 10px; }
 
   .body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 340px; }
   .main { min-width: 0; min-height: 0; overflow: auto; padding: 16px 22px; display: flex; flex-direction: column; gap: 12px; }
@@ -253,7 +251,6 @@
   .tr.add { grid-template-columns: minmax(0, 1.6fr) 170px 120px 80px; border-bottom: 0; padding: 10px 14px; background: var(--card); }
   .pat { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .msg { margin: 0; padding: 14px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line-soft); }
-  .note { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
 
   .switch { width: 34px; height: 20px; padding: 2px; border-radius: 999px; border: 0; background: var(--line-strong); display: flex; }
   .switch span { width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: transform 0.12s; }

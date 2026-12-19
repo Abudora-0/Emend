@@ -1,4 +1,4 @@
-import { api, errorText, type Game, type LibraryOut, type OpenOut, type Variable, type ViewMode } from "./api";
+import { type AiSettings, api, errorText, type Game, type LibraryOut, type OpenOut, type Variable, type ViewMode } from "./api";
 
 export type Screen = "library" | "editor" | "review" | "dowse" | "fix" | "trace" | "mods" | "profile" | "settings";
 
@@ -24,19 +24,42 @@ export interface Question {
 }
 
 class AppState {
-  screen = $state<Screen>("library");
+  #screen = $state<Screen>("library");
+  /** The screen shown before this one, so Back has somewhere to go. */
+  previous = $state<Screen | null>(null);
   library = $state<LibraryOut | null>(null);
   doc = $state<OpenOut | null>(null);
   staged = $state<Staged[]>([]);
   mode = $state<ViewMode>("classic");
+  /** Ask AI's settings, which also decide whether the app can go online. */
+  ai = $state<AiSettings | null>(null);
   search = $state("");
   selected = $state<string | null>(null);
   toast = $state<Toast | null>(null);
   busy = $state(false);
   writes = $state<{ at: number; changed: number; backup: string | null; target: string }[]>([]);
   question = $state<Question | null>(null);
+  scanning = $state(false);
+  /** When the library was last read from disk, in milliseconds. */
+  scannedAt = $state<number | null>(null);
   /** A pattern handed to the Profile screen, such as from Dowse. */
   profileDraft = $state("");
+
+  get screen(): Screen {
+    return this.#screen;
+  }
+
+  set screen(next: Screen) {
+    if (next === this.#screen) return;
+    this.previous = this.#screen;
+    this.#screen = next;
+  }
+
+  /** Goes back to the screen before this one, or to `fallback`. */
+  back(fallback: Screen = "library") {
+    const to = this.previous && this.previous !== this.#screen ? this.previous : fallback;
+    this.screen = to;
+  }
 
   /** Asks in an in-app dialog; the webview's own confirm() does nothing here. */
   ask(title: string, text: string, ok: string, danger = false): Promise<boolean> {
@@ -136,10 +159,14 @@ class AppState {
   }
 
   async refreshLibrary() {
+    this.scanning = true;
     try {
       this.library = await api.library();
+      this.scannedAt = Date.now();
     } catch (e) {
       this.notify("error", errorText(e));
+    } finally {
+      this.scanning = false;
     }
   }
 

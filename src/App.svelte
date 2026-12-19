@@ -59,7 +59,13 @@
     return () => unlisten.forEach((u) => u.then((f) => f()));
   });
 
+  const BACKABLE = ["dowse", "trace", "profile"];
+
   function onKey(e: KeyboardEvent) {
+    if (e.key === "Escape" && !e.defaultPrevented && !app.question && BACKABLE.includes(app.screen)) {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag !== "INPUT" && tag !== "SELECT" && tag !== "TEXTAREA") app.back();
+    }
     if (e.ctrlKey && e.key.toLowerCase() === "k") {
       e.preventDefault();
       searchInput?.focus();

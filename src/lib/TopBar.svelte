@@ -1,8 +1,19 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import { api } from "./api";
   import { app } from "./store.svelte";
   import Wordmark from "./Wordmark.svelte";
 
   let { searchInput = $bindable() }: { searchInput?: HTMLInputElement } = $props();
+
+  onMount(() => {
+    api.aiSettings().then(
+      (s) => {
+        app.ai = s;
+      },
+      () => {},
+    );
+  });
 
   function onSearch() {
     if (app.doc && app.screen !== "editor") app.screen = "editor";
@@ -25,7 +36,11 @@
     />
     <span class="kbd">Ctrl K</span>
   </label>
-  <span class="offline" title="Emend makes no network connections"><span class="dot"></span>Offline</span>
+  {#if app.ai?.enabled}
+    <span class="offline" title="Emend goes online only when you press Send in Ask AI"><span class="dot ai"></span>Ask AI on</span>
+  {:else}
+    <span class="offline" title="Emend makes no network connections"><span class="dot"></span>Offline</span>
+  {/if}
 </header>
 
 <style>
@@ -38,4 +53,5 @@
   .cmd .kbd { background: var(--raised); color: var(--muted); padding: 1px 6px; border-radius: 4px; }
   .offline { justify-self: end; display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); }
   .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--progress); }
+  .dot.ai { background: var(--route); }
 </style>

@@ -1,6 +1,11 @@
 <script lang="ts">
   import EngineLogo from "../lib/EngineLogo.svelte";
   import GamePicker from "../lib/GamePicker.svelte";
+  import ScreenHeader from "../lib/ScreenHeader.svelte";
+  import RescanButton from "../lib/RescanButton.svelte";
+  import Loading from "../lib/Loading.svelte";
+  import Spinner from "../lib/Spinner.svelte";
+  import AskAi from "../lib/AskAi.svelte";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import { api, errorText, type Finding, type FixSave, type FixScan, type Game, type LoadFix, type LoadIssue } from "../lib/api";
   import { app } from "../lib/store.svelte";
@@ -18,6 +23,14 @@
   let picks = $state<Record<string, string>>({});
   let writing = $state(false);
   let written = $state<{ path: string; slot: string } | null>(null);
+  /** Saves the user took out of the batch. Every fixable save starts in it. */
+  let skipped = $state<Record<string, boolean>>({});
+  type Step = "waiting" | "working" | "done" | "failed";
+  let steps = $state<Record<string, Step>>({});
+  /** The slot each fixed copy was saved as. */
+  let copies = $state<Record<string, string>>({});
+  let showAllSaves = $state(false);
+  const SHOWN = 8;
 
   const game = $derived<Game | undefined>(games.find((g) => g.save_dir === gameDir));
   const save = $derived<FixSave | undefined>(scan?.saves.find((s) => s.path === selected));
@@ -102,13 +115,24 @@
     return picks[`${selected}|${f.class}`] ?? f.suggested ?? "";
   }
 
-  const plan = $derived.by(() => {
+  function planFor(s: FixSave): [string, string][] {
     const out: [string, string][] = [];
-    for (const f of save?.findings ?? []) {
-      if (f.kind === "class_missing" && pick(f)) out.push([f.class, pick(f)]);
+    for (const f of s.findings) {
+      if (f.kind !== "class_missing") continue;
+      const to = picks[`${s.path}|${f.class}`] ?? f.suggested ?? "";
+      if (to) out.push([f.class, to]);
     }
     return out;
-  });
+  }
+
+  const plan = $derived(save ? planFor(save) : []);
+
+  const modified = $derived(new Map((game?.saves ?? []).map((s) => [s.path, s.modified])));
+  /** Newest first, so the save the player is on is fixed before the old ones. */
+  const ordered = $derived([...(scan?.saves ?? [])].sort((a, b) => (modified.get(b.path) ?? 0) - (modified.get(a.path) ?? 0)));
+  const newest = $derived(ordered[0]?.path ?? null);
+  const fixable = $derived(ordered.filter((s) => !s.error && !copies[s.path] && planFor(s).length));
+  const queue = $derived(fixable.filter((s) => !skipped[s.path]));
 
   const counts = $derived.by(() => {
     const fs = save?.findings ?? [];
@@ -122,18 +146,31 @@
   const list = (names: string[]) => names.slice(0, 5).join(", ") + (names.length > 5 ? ` and ${names.length - 5} more` : "");
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-  async function write() {
-    if (!save || !plan.length) return;
+  /** Fixes every ticked save, one after the other. One failing does not stop the rest. */
+  async function fixAll() {
+    const todo = [...queue];
+    if (!todo.length) return;
     writing = true;
-    try {
-      written = await api.fixWrite(save.path, plan);
-      app.notify("ok", `Saved the fixed copy as ${written.slot}. ${save.slot} was not touched.`);
-      await Promise.all([app.refreshLibrary(), gameDir && load(gameDir, false, true)]);
-    } catch (e) {
-      app.notify("error", errorText(e));
-    } finally {
-      writing = false;
+    written = null;
+    steps = Object.fromEntries(todo.map((s) => [s.path, "waiting" as Step]));
+    let ok = 0;
+    for (const s of todo) {
+      steps[s.path] = "working";
+      try {
+        const out = await api.fixWrite(s.path, planFor(s));
+        copies[s.path] = out.slot;
+        steps[s.path] = "done";
+        written = out;
+        ok++;
+      } catch (e) {
+        steps[s.path] = "failed";
+        app.notify("error", `${s.slot}: ${errorText(e)}`);
+      }
     }
+    const failed = todo.length - ok;
+    if (ok) app.notify(failed ? "error" : "ok", `Fixed ${plural(ok, "save", "saves")}${failed ? `, ${failed} failed` : ""}. The originals were not touched.`);
+    writing = false;
+    await Promise.all([app.refreshLibrary(), gameDir && load(gameDir, false, true)]);
   }
 
   let applying = $state<LoadFix | null>(null);
@@ -197,19 +234,16 @@
   }
 </script>
 
-<div class="sub">
-  <EngineLogo engine={game?.engine} name={game?.name ?? "?"} />
-  <div class="title">
-    <span class="h">Save Fix</span>
-    <span class="mono muted">{subtitle}</span>
-  </div>
-  <span class="beta">Beta</span>
-  <span class="pill first">Ren'Py first</span>
-  {#if games.length}
-    <div class="pickgame"><GamePicker {games} value={gameDir} pick={(dir) => (gameDir = dir)} /></div>
-  {/if}
-  <button class="btn small opengame" onclick={openGame}>Open a game folder</button>
-</div>
+<ScreenHeader title="Save Fix" subtitle={subtitle}>
+  {#snippet lead()}<EngineLogo engine={game?.engine} name={game?.name ?? "?"} size={40} />{/snippet}
+  {#snippet actions()}
+    {#if games.length}
+      <div class="pickgame"><GamePicker {games} value={gameDir} pick={(dir) => (gameDir = dir)} /></div>
+    {/if}
+    <RescanButton busy={loading} onclick={() => gameDir && load(gameDir, true, true)} />
+    <button class="btn small" onclick={openGame}>Open a game folder</button>
+  {/snippet}
+</ScreenHeader>
 
 {#if !games.length}
   <div class="empty">
@@ -228,20 +262,31 @@
 {:else}
   <div class="body">
     <nav class="saves" aria-label="Saves">
-      <div class="eyebrow">Saves</div>
+      <div class="eyebrow">Saves <span class="count">{scan?.saves.length ?? 0}</span></div>
       {#if loading && !scan}
-        <p class="hint">Reading the game's script. Large games take a few seconds.</p>
+        <Loading title="Reading the game's script" hint="Large games take a few seconds." />
       {/if}
-      {#each scan?.saves ?? [] as s (s.path)}
+      {#each showAllSaves ? ordered : ordered.slice(0, SHOWN) as s (s.path)}
         {@const work = s.findings.filter(needsWork).length}
-        <button class="save" class:on={s.path === selected} aria-current={s.path === selected ? "true" : undefined} onclick={() => { selected = s.path; written = null; }}>
-          <span class="name">{s.slot}</span>
-          <span class="muted small" class:old={s.version && gameVersion && s.version !== gameVersion}>{versionNote(s)}</span>
-          <span class="state" class:bad={work || s.error} class:ok={!foreign && !s.findings.length && !s.error}>
-            {s.error ? "cannot read" : foreign ? "not checked" : s.findings.length ? plural(s.findings.length, "finding", "findings") : "healthy"}
-          </span>
-        </button>
+        {@const can = fixable.includes(s)}
+        <div class="save" class:on={s.path === selected}>
+          {#if can}
+            <input class="check" type="checkbox" checked={!skipped[s.path]} aria-label="Fix {s.slot}" onchange={(e) => (skipped[s.path] = !e.currentTarget.checked)} disabled={writing} />
+          {:else}
+            <span class="check-gap"></span>
+          {/if}
+          <button class="pick" aria-current={s.path === selected ? "true" : undefined} onclick={() => { selected = s.path; written = null; }}>
+            <span class="name">{s.slot}{#if s.path === newest}<span class="newest">Newest</span>{/if}</span>
+            <span class="muted small" class:old={s.version && gameVersion && s.version !== gameVersion}>{versionNote(s)}</span>
+            <span class="state" class:bad={(work || s.error) && !copies[s.path]} class:ok={copies[s.path] || (!foreign && !s.findings.length && !s.error)}>
+              {#if steps[s.path] === "working"}<Spinner size={11} /> Fixing{:else if copies[s.path]}Fixed as {copies[s.path]}{:else}{s.error ? "cannot read" : foreign ? "not checked" : s.findings.length ? plural(s.findings.length, "finding", "findings") : "healthy"}{/if}
+            </span>
+          </button>
+        </div>
       {/each}
+      {#if ordered.length > SHOWN}
+        <button class="link more" onclick={() => (showAllSaves = !showAllSaves)}>{showAllSaves ? "Show fewer" : `Show ${ordered.length - SHOWN} more`}</button>
+      {/if}
     </nav>
 
     <div class="main">
@@ -349,7 +394,7 @@
               <p><span class="code">{unknownError.message}</span></p>
             {:else}
               <div class="head"><span class="ftitle">The game's last error is not about loading</span><span class="tag harmless">Not a save error</span></div>
-              <p><span class="code">{unknownError.message}</span> did not happen while a save was loading, so Save Fix has nothing to change for it.</p>
+              <p><span class="code">{unknownError.message}</span> did not happen while a save was loading, so no load fix applies. Ask AI, below, can look into it.</p>
             {/if}
             <div class="act">
               <button class="btn small" onclick={() => copyReport(unknownError.report)}>Copy error report</button>
@@ -357,7 +402,15 @@
             </div>
           </div>
         {/if}
-        {#if !foreign}<div class="eyebrow">This save</div>{/if}
+      {/if}
+
+      {#if scan && gameDir && !foreign}
+        {#key gameDir}
+          <AskAi saveDir={gameDir} installed={scan.ai_repair} onchange={() => gameDir && load(gameDir, true, true)} />
+        {/key}
+      {/if}
+      {#if save && !foreign}
+        <div class="eyebrow">This save</div>
       {/if}
 
       {#if failure}
@@ -454,26 +507,39 @@
     <aside>
       <section>
         <div class="eyebrow">Repair plan</div>
-        {#each plan as [from, to] (from)}
-          <div class="step"><span class="tick">✓</span><span>Point <span class="code">{from}</span> at <span class="code">store.{to}</span></span></div>
+        {#if fixable.length}
+          <p class="hint">
+            {plural(queue.length, "save", "saves")} will get a fixed copy, newest first. Your originals are not touched. Each copy goes in the first free slot.
+          </p>
+          <div class="queue">
+            {#each fixable as s (s.path)}
+              {@const step = steps[s.path]}
+              <div class="job" class:off={skipped[s.path]}>
+                <span class="slot">{s.slot}</span>
+                <span class="what">
+                  {#each planFor(s) as [from, to] (from)}<span class="code">{from}</span> to <span class="code">store.{to}</span>{/each}
+                </span>
+                <span class="st" class:bad={step === "failed"}>
+                  {#if step === "working"}<Spinner size={12} />{:else if step === "done"}Done{:else if step === "failed"}Failed{:else if skipped[s.path]}Skipped{/if}
+                </span>
+              </div>
+            {/each}
+          </div>
         {:else}
           <p class="hint">
-            {foreign ? "Pick the right game folder first." : save?.findings.length ? "Nothing here needs a fixed copy." : "Pick a save with findings."}
+            {foreign ? "Pick the right game folder first." : Object.keys(copies).length ? "Every fixable save has a fixed copy." : "No save here needs a fixed copy."}
           </p>
-        {/each}
-        {#if save}
-          <p class="hint">Your original {save.slot} is not touched. The fixed copy goes in the first free slot.</p>
         {/if}
         <div class="exp">
           <b>Experimental.</b> Emend repairs the data in the save. If the story changed a lot between versions, the position in
           the story can still be off. Try the fixed copy before you rely on it.
         </div>
-        <button class="btn primary" onclick={write} disabled={!plan.length || writing}>
-          {writing ? "Writing..." : "Create fixed copy"}
+        <button class="btn primary" onclick={fixAll} disabled={!queue.length || writing}>
+          {#if writing}<Spinner size={14} /> Fixing...{:else}{queue.length > 1 ? `Fix ${queue.length} saves` : queue.length ? "Fix 1 save" : "Nothing to fix"}{/if}
         </button>
-        {#if written}
+        {#if written && !writing}
           <div class="done">
-            <span>Saved as <b>{written.slot}</b>.</span>
+            <span>Latest copy saved as <b>{written.slot}</b>.</span>
             <button class="btn small" onclick={() => app.open(written!.path)}>Check it in the Editor</button>
           </div>
         {/if}
@@ -483,10 +549,7 @@
 {/if}
 
 <style>
-  .first { flex: none; border: 1px solid var(--line-strong); color: var(--muted); font-size: 11.5px; }
-  .pickgame { margin-left: auto; width: 260px; flex: none; }
-  .opengame { flex: none; }
-  .first + .opengame { margin-left: auto; }
+  .pickgame { width: 240px; flex: none; }
   .against { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 11.5px; }
   .against .muted { overflow-wrap: anywhere; }
   .empty { margin: auto; max-width: 480px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
@@ -496,10 +559,16 @@
   .body { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr) 320px; }
   .saves { min-height: 0; overflow: auto; border-right: 1px solid var(--line); padding: 16px 12px; display: flex; flex-direction: column; gap: 6px; }
   .saves .eyebrow { padding: 0 6px 4px; }
-  .save { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 9px 10px; border-radius: 6px; border: 1px solid transparent; background: none; text-align: left; }
+  .save { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border-radius: 10px; border: 1px solid transparent; }
   .save:hover { background: var(--card); }
   .save.on { background: var(--card); border-color: var(--line-strong); }
-  .save .name { font-weight: 600; font-size: 13.5px; }
+  .save .check, .check-gap { margin-top: 3px; width: 18px; height: 18px; flex: none; }
+  .pick { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; border: 0; background: none; text-align: left; }
+  .save .name { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; }
+  .newest { padding: 1px 7px; border-radius: 999px; background: var(--bone); color: var(--on-bone); font-size: 10.5px; font-weight: 700; }
+  .count { margin-left: 4px; font-weight: 500; color: var(--muted); }
+  .more { align-self: flex-start; margin: 6px 6px 0; }
+  .state { display: inline-flex; align-items: center; gap: 6px; }
   .small { font-size: 11px; }
   .old { color: var(--money); }
   .state { font-size: 12px; color: var(--muted); }
@@ -537,5 +606,13 @@
   .tick { color: var(--progress); }
   .exp { padding: 10px 12px; border-radius: 6px; background: var(--well); font-size: 12px; line-height: 1.5; color: var(--muted); }
   .exp b { color: var(--money); }
+  .queue { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .job { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line-soft); font-size: 12.5px; }
+  .job:last-child { border-bottom: 0; }
+  .job.off { opacity: 0.5; }
+  .job .slot { font-weight: 600; }
+  .job .what { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .job .st { font-size: 12px; color: var(--progress); display: inline-flex; }
+  .job .st.bad { color: var(--unsure); }
   .done { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--progress); }
 </style>

@@ -77,3 +77,13 @@ export function delta(kind: Kind, from: string, to: string): string {
 export function initial(name: string): string {
   return (name.trim()[0] ?? "?").toUpperCase();
 }
+
+/** How long ago a moment in milliseconds was, such as "just now" or "3 min ago". */
+export function since(ms: number | null): string {
+  if (!ms) return "not scanned yet";
+  const mins = Math.floor((Date.now() - ms) / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const hours = Math.floor(mins / 60);
+  return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+}

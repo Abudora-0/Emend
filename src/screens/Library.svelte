@@ -1,10 +1,12 @@
 <script lang="ts">
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import { api, errorText, type Backup, type Game, type Health, type SaveEntry } from "../lib/api";
-  import { ago, bytes, when } from "../lib/format";
+  import { ago, bytes, since, when } from "../lib/format";
   import { app } from "../lib/store.svelte";
   import EngineLogo from "../lib/EngineLogo.svelte";
   import RecapDialog from "../lib/Recap.svelte";
+  import RescanButton from "../lib/RescanButton.svelte";
+  import Loading from "../lib/Loading.svelte";
 
   let chosen = $state<string | null>(null);
   let health = $state<Record<string, Health | "loading">>({});
@@ -136,6 +138,10 @@
       <span class="h">Library</span>
       <span class="count">{plural(games.length, "game")}</span>
     </div>
+    <div class="scanrow">
+      <RescanButton busy={app.scanning} onclick={() => app.refreshLibrary()} />
+      <span class="count">Scanned {since(app.scannedAt)}</span>
+    </div>
     <input class="field find" type="search" placeholder="Search games" aria-label="Search games" bind:value={filter} />
     <div class="list">
       {#each shown as g (g.save_dir)}
@@ -147,7 +153,11 @@
           </span>
         </button>
       {:else}
-        <p class="none">{games.length ? "No game has that name." : "No games yet."}</p>
+        {#if !app.library}
+          <Loading title="Looking for games" hint="Reading your save folders." />
+        {:else}
+          <p class="none">{games.length ? "No game has that name." : "No games yet."}</p>
+        {/if}
       {/each}
     </div>
     <div class="commands">
@@ -307,6 +317,7 @@
   .games { width: 288px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--line); }
   .games-h { display: flex; align-items: baseline; justify-content: space-between; padding: 16px 16px 10px; }
   .count { font-size: 12px; color: var(--muted); }
+  .scanrow { display: flex; align-items: center; gap: 10px; padding: 0 16px 10px; }
   .find { margin: 0 12px 8px; height: 32px; font-family: var(--sans); font-size: 13px; }
   .list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 8px; display: flex; flex-direction: column; gap: 2px; }
   .game { position: relative; flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 6px; border: 0; background: none; text-align: left; }

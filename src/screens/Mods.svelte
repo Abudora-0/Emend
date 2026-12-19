@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ScreenHeader from "../lib/ScreenHeader.svelte";
   import EngineLogo from "../lib/EngineLogo.svelte";
   import { open as openDialog } from "@tauri-apps/plugin-dialog";
   import { api, errorText, type Game, type WebGame } from "../lib/api";
@@ -11,7 +12,7 @@
   import WebWalkthrough from "../lib/WebWalkthrough.svelte";
 
   type Tool = "walkthrough" | "gallery" | "files";
-  const TOOL_NAME: Record<Tool, string> = { walkthrough: "Walkthrough", gallery: "Gallery", files: "Files" };
+  const TOOL_NAME: Record<Tool, string> = { walkthrough: "Walkthrough", gallery: "Gallery", files: "Game files" };
   const isRenpy = (g: Game) => g.engine.startsWith("Ren'Py");
   const isWeb = (g: Game) => g.engine === "Web game";
   const toolsFor = (g: Game): Tool[] => {
@@ -96,25 +97,22 @@
   }
 </script>
 
-<div class="sub">
-  <EngineLogo engine={game?.engine} name={game?.name ?? "?"} />
-  <div class="title">
-    <span class="h">Mods</span>
-    <span class="mono muted">{game ? `${game.name} / ${game.engine}` : "No game"}</span>
-  </div>
-  <span class="beta">Beta</span>
-  {#if tools.length > 1}
-    <div class="seg tools" role="group" aria-label="Tool">
+<ScreenHeader flush title="Mods" subtitle={game ? `${game.name}, ${game.engine}` : "No game picked"}>
+  {#snippet lead()}<EngineLogo engine={game?.engine} name={game?.name ?? "?"} size={40} />{/snippet}
+  {#snippet actions()}
+    {#if games.length}
+      <div class="pickgame"><GamePicker {games} value={gameDir} pick={(dir) => ((gameDir = dir), (other = null))} /></div>
+    {/if}
+    <button class="btn small" onclick={openGame}>Open a game folder</button>
+  {/snippet}
+  {#snippet tabs()}
+    <div class="tabs" role="tablist" aria-label="Mod type">
       {#each tools as t (t)}
-        <button class:on={tool === t} aria-pressed={tool === t} onclick={() => (picked = t)}>{TOOL_NAME[t]}</button>
+        <button role="tab" aria-selected={tool === t} class:on={tool === t} onclick={() => (picked = t)}>{TOOL_NAME[t]}</button>
       {/each}
     </div>
-  {/if}
-  {#if games.length}
-    <div class="pickgame"><GamePicker {games} value={gameDir} pick={(dir) => ((gameDir = dir), (other = null))} /></div>
-  {/if}
-  <button class="btn small opengame" onclick={openGame}>Open a game folder</button>
-</div>
+  {/snippet}
+</ScreenHeader>
 
 <div class="body">
   <div class="column">
@@ -149,9 +147,11 @@
 </div>
 
 <style>
-  .pickgame { margin-left: auto; width: 250px; flex: none; }
-  .opengame { flex: none; }
-  .tools { flex: none; margin-left: 6px; }
+  .pickgame { width: 240px; flex: none; }
+  .tabs { display: flex; gap: 22px; margin-top: 6px; }
+  .tabs button { padding: 8px 2px 10px; border: 0; border-bottom: 2px solid transparent; background: none; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+  .tabs button:hover { color: var(--text); }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--bone); }
   .body { flex: 1; min-height: 0; overflow: auto; padding: 18px 22px; }
   .column { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
 

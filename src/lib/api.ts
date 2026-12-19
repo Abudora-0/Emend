@@ -53,7 +53,14 @@ export interface Rescue {
 export interface FixSave { path: string; file_name: string; slot: string; version: string | null; findings: Finding[]; error: string | null }
 export interface FixScan {
   game_dir: string | null; game_version: string | null; files: number; compiled: number; unreadable: number; saves: FixSave[]; rescue: Rescue | null; chosen: boolean;
+  ai_repair: boolean;
 }
+export type AiProvider = "groq" | "openrouter";
+export interface AiAccount { has_key: boolean; model: string; default_model: string }
+export interface AiSettings { enabled: boolean; groq: AiAccount; openrouter: AiAccount }
+export interface AiDraft { error: string; request: string; instructions: string }
+export type AiStep = { op: "set"; target: string; value: unknown } | { op: "extend"; target: string; items: string[] };
+export interface AiAnswer { provider: string; explanation: string; steps: { step: AiStep; text: string }[] }
 export type Effect = { var: string } & ({ op: "add"; by: number } | { op: "set"; to: number | boolean | string });
 export interface TraceChoice { text: string; cond: string | null; effects: Effect[]; score: number; best: boolean }
 export interface TraceGoal { id: number; title: string; target: string; cond: string; ending: boolean }
@@ -128,6 +135,13 @@ export const api = {
   openGame: (dir: string) => invoke<string>("open_game", { dir }),
   rescueSet: (saveDir: string, fix: LoadFix, on: boolean) => invoke<void>("rescue_set", { saveDir, fix, on }),
   fixWrite: (path: string, renames: [string, string][]) => invoke<{ path: string; slot: string }>("fix_write", { path, renames }),
+  aiSettings: () => invoke<AiSettings>("ai_settings"),
+  aiEnable: (on: boolean) => invoke<AiSettings>("ai_enable", { on }),
+  aiAccount: (provider: AiProvider, key: string | null, model: string | null) => invoke<AiSettings>("ai_account", { provider, key, model }),
+  aiPrepare: (saveDir: string, error: string | null) => invoke<AiDraft>("ai_prepare", { saveDir, error }),
+  aiAsk: (saveDir: string, request: string) => invoke<AiAnswer>("ai_ask", { saveDir, request }),
+  aiApply: (saveDir: string, steps: AiStep[]) => invoke<void>("ai_apply", { saveDir, steps }),
+  aiRemove: (saveDir: string) => invoke<void>("ai_remove", { saveDir }),
   trace: (session: number, goal: number | null, rescan: boolean) => invoke<TraceOut>("trace", { session, goal, rescan }),
   walkthrough: (saveDir: string, game: string, rescan: boolean) => invoke<Walkthrough>("walkthrough", { saveDir, game, rescan }),
   webGame: (dir: string) => invoke<WebGame | null>("web_game", { dir }),
