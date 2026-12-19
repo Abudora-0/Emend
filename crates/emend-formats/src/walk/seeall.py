@@ -146,6 +146,9 @@ def _seeing(menu):
         words = None if renpy.store.persistent.zz_emend_hints_off else _both(_menu(here), shown)
         if words:
             items = list(items) + [(words, "True", BOTH)]
+            # The engine pairs answers with their arguments and drops extras.
+            if len(args) > 2 and args[2] is not None:
+                args = args[:2] + (list(args[2]) + [((), {})],) + args[3:]
         chosen = renpy.eval(set_expr) if set_expr else None
         before = python_list(chosen) if chosen is not None else None
         value = menu(items, set_expr, *args, **kwargs)
