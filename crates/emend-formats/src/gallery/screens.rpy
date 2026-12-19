@@ -17,25 +17,22 @@ init 999 python:
     zz_emend_gallery.open_functions()
     config.interact_callbacks.append(zz_emend_gallery.update_bar)
 
-# The game's own styles are left out, so the buttons read the same in any game.
+# The buttons wear the game's own button and text styles, so they look like part
+# of its gallery. The frame behind them keeps them readable on any picture.
 style zz_emend_gallery_frame is empty:
-    background "#14181df2"
+    background "#000000c0"
     padding (10, 8)
 
-style zz_emend_gallery_text is empty:
-    font "DejaVuSans.ttf"
+style zz_emend_gallery_text is text:
     size int(config.screen_height / 48)
-    color "#b0b8c0"
 
-style zz_emend_gallery_button is empty:
-    background "#2a333d"
-    hover_background "#41515f"
-    selected_background "#ffe28a"
-    padding (14, 6)
+style zz_emend_gallery_button is button:
+    padding (12, 5)
 
-style zz_emend_gallery_button_text is zz_emend_gallery_text:
-    color "#e6e6e6"
-    selected_color "#1a1a22"
+style zz_emend_gallery_button_text is button_text:
+    size int(config.screen_height / 48)
+    selected_color "#ffffff"
+    selected_underline True
 
 screen zz_emend_gallery_bar():
     layer "overlay"

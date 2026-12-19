@@ -38,7 +38,10 @@ def _hint(location, index):
 
 # ---- good, bad or neither ----
 
-GOOD, BAD, SAME, SIZE = "#8ce99a", "#ff8787", "#ffe28a", "#a5d8ff"
+# Bright on purpose: they have to read over any background. Closed paths use a
+# darker red than a loss, so the two are never mixed up.
+GOOD, BAD, SAME, SIZE = "#2dff6e", "#ff3434", "#ffe600", "#7cc8ff"
+SCENE, CLOSED = "#c86bff", "#b83a52"
 
 # Numbers the player wants to keep low.
 UNWANTED = ("suspicion", "suspicious", "anger", "angry", "hate", "hatred", "jealousy", "jealous",
@@ -63,8 +66,10 @@ def verdict(location, index):
         return None
     kinds = [kind for kind, _ in notes(location, index)]
     if "close" in kinds or "lock" in kinds:
-        return BAD
-    if "open" in kinds or "scene" in kinds:
+        return CLOSED
+    if "scene" in kinds:
+        return SCENE
+    if "open" in kinds:
         return GOOD
     effects, sure = _own(menu, index)
     score = sum(_worth(*e) for e in effects)
@@ -126,7 +131,7 @@ def _choice(widget):
             return action
     return None
 
-COLORS = {"open": GOOD, "scene": GOOD, "close": BAD, "lock": BAD, "size": SIZE}
+COLORS = {"open": GOOD, "scene": SCENE, "close": CLOSED, "lock": CLOSED, "size": SIZE}
 
 # Text from the game is shown as it is, never read as tags.
 def _colored(text, color):
@@ -182,7 +187,10 @@ class Hints(renpy.Displayable):
         if not in_menu():
             return drawn
         choices = list(self._choices())
-        taken = [rect for rect, _ in choices]
+        # Nothing is drawn over any button, whether it is a choice or not.
+        # A button that fills the screen, such as one that waits for a click, is no obstacle.
+        taken = [(f.x, f.y, f.w, f.h) for f in renpy.display.focus.focus_list
+                 if f.x is not None and f.w * f.h < width * height * 0.4]
         listed = []
         for (x, y, w, h), choice in choices:
             try:

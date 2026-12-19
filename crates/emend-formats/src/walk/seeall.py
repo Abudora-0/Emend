@@ -97,9 +97,21 @@ def _carry_on(items, set_expr):
     renpy.checkpoint(value)
     return value
 
-def _begin(here, items, value, shown):
+# The value of the extra answer that plays every answer in turn.
+BOTH = 9999
+
+# Its words, when the answers all come back together soon enough to show each
+# of them in full: "Both" for two, "All of them" for more.
+def _both(menu, shown):
+    if menu is None or len(shown) < 2 or TOUR["stack"] or renpy.store._in_replay or len(renpy.game.contexts) != 1:
+        return None
+    if len(_extras(menu, shown[-1], shown)) != len(shown) - 1:
+        return None
+    return "Both" if len(shown) == 2 else "All of them"
+
+def _begin(here, items, value, shown, every=False):
     menu = _menu(here)
-    if menu is None or value not in shown or not renpy.store.persistent.zz_emend_see_all:
+    if menu is None or value not in shown or not (every or renpy.store.persistent.zz_emend_see_all):
         return None
     if renpy.store._in_replay or len(renpy.game.contexts) != 1:
         return None
@@ -130,11 +142,18 @@ def _seeing(menu):
                 break
         shown = [v for _, condition, v in items if v is not None and renpy.eval(condition)]
         TOUR["shown"] = (here, shown)
+        # An answer of its own, last, for when every answer is worth seeing.
+        words = None if renpy.store.persistent.zz_emend_hints_off else _both(_menu(here), shown)
+        if words:
+            items = list(items) + [(words, "True", BOTH)]
         chosen = renpy.eval(set_expr) if set_expr else None
         before = python_list(chosen) if chosen is not None else None
         value = menu(items, set_expr, *args, **kwargs)
+        every = value == BOTH
+        if every:
+            value = shown[-1]
         try:
-            tour = _begin(here, items, value, shown)
+            tour = _begin(here, items, value, shown, every)
             if tour is None:
                 return value
             # The slot holds the menu as it was before the pick.
