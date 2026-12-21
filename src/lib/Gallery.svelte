@@ -135,7 +135,7 @@
         {busy ? "Working..." : out.installed ? "Remove from game" : "Add to game"}
       </button>
       {#if out.installed}<span class="hint">In the game.</span>{/if}
-      <button class="link read" onclick={() => reload(true)} disabled={loading}>{loading ? "Reading..." : "Read again"}</button>
+      <button class="btn small read" onclick={() => reload(true)} disabled={loading}>{loading ? "Reading..." : "Read again"}</button>
     </div>
   </div>
 

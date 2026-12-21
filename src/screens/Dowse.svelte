@@ -191,7 +191,7 @@
             <span class="narrow">Narrowed to <b>{matches.length}</b> of {rows.length}</span>
           {/if}
           {#if noise}
-            <button class="link" onclick={() => (showNoise = !showNoise)}>
+            <button class="btn tiny noise" onclick={() => (showNoise = !showNoise)}>
               {showNoise ? "Hide" : "Show"} {noise} engine variable{noise === 1 ? "" : "s"} {showNoise ? "" : "hidden as noise"}
             </button>
           {/if}
@@ -303,8 +303,8 @@
 
   .stats { display: flex; align-items: center; gap: 16px; min-height: 20px; font-size: 13px; color: var(--muted); }
   .stats b { color: var(--text); font-family: var(--mono); font-weight: 500; }
-  .link { margin-left: auto; border: 0; background: none; padding: 0; font-size: 12.5px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
-  .link:hover { color: var(--text); }
+
+  .noise { margin-left: auto; }
 
   .table { flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow: hidden; }
   .rows { flex: 1; min-height: 0; overflow: auto; }

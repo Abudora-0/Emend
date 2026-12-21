@@ -62,8 +62,6 @@
     ["changed", "Changed", app.staged.length],
   ]);
 
-  const pct = (n: number) => (vars.length ? (n / vars.length) * 100 : 0);
-
   $effect(() => {
     const session = doc?.session;
     if (!session) return;
@@ -103,6 +101,7 @@
     if ((m = slot.match(/^Slot (\d+)$/))) return m[1];
     if ((m = slot.match(/^Page (\d+), slot (\d+)$/))) return `${m[1]}-${m[2]}`;
     if ((m = slot.match(/^(Auto|Quick|Reload) (\d+)$/))) return `${m[1][0]}${m[2]}`;
+    if ((m = slot.match(/^Crash snapshot (\d+)$/))) return `C${m[1]}`;
     if (slot === "Persistent data") return "P";
     if (slot === "Autosave") return "A";
     return slot;
@@ -161,16 +160,6 @@
           </button>
         {/each}
       </div>
-      <div class="typebar" aria-hidden="true">
-        <span style:width="{pct(counts.int)}%" style:background="#5A6385"></span>
-        <span style:width="{pct(counts.bool)}%" style:background="#3C4568"></span>
-        <span style:width="{pct(counts.str)}%" style:background="#2C3350"></span>
-        <span class="rest"></span>
-      </div>
-      <div class="legend">
-        <span>integers {counts.int}</span><span>booleans {counts.bool}</span><span>strings {counts.str}</span><span>other {counts.other}</span>
-        <span class="right">every variable in the save is listed</span>
-      </div>
     {/if}
   </div>
 
@@ -212,16 +201,13 @@
   .toggle button { border: 0; border-radius: 5px; padding: 6px 18px; font-weight: 600; font-size: 13px; background: transparent; color: var(--muted); }
   .toggle button:hover:not(.on) { color: var(--text); }
   .toggle button.on { background: var(--bone); color: var(--on-bone); }
-  .strip { height: 124px; flex: none; padding: 14px 22px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; justify-content: space-between; }
-  .strip.smart { padding: 12px 22px; }
+  .strip { flex: none; padding: 14px 22px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; justify-content: space-between; }
+  .strip.smart { height: 124px; padding: 12px 22px; }
   .chips { display: flex; gap: 8px; }
   .chips button { padding: 6px 14px; border-radius: 5px; font-size: 12.5px; font-weight: 500; border: 0; background: var(--plan); color: var(--text-soft); }
   .chips button:hover:not(.on) { background: var(--raised); }
   .chips button.on { background: var(--bone); color: var(--on-bone); }
   .chips .mono { font-size: 11px; opacity: 0.7; margin-left: 4px; }
-  .typebar { display: flex; height: 10px; border-radius: 3px; overflow: hidden; gap: 2px; }
-  .typebar .rest { flex: 1; background: #2a3050; }
-  .legend { display: flex; gap: 18px; font-size: 12px; color: var(--muted); }
   .right { margin-left: auto; }
   .work { flex: 1; min-height: 0; display: flex; }
   .tablecol { flex: 1; min-width: 0; display: flex; flex-direction: column; }

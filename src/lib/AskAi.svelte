@@ -112,8 +112,8 @@
         <button class="btn small primary" onclick={send} disabled={busy !== null || !draft.request.trim()}>
           {#if busy === "asking"}<Spinner size={13} /> Waiting for an answer...{:else}Send{/if}
         </button>
-        <button class="btn small ghost" onclick={close} disabled={busy !== null}>Cancel</button>
-        {#if !ownError}<button class="link" onclick={() => (ownError = true)}>Use a different error</button>{/if}
+        <button class="btn small" onclick={close} disabled={busy !== null}>Cancel</button>
+        {#if !ownError}<button class="btn small" onclick={() => (ownError = true)}>Use a different error</button>{/if}
       </div>
     {/if}
   {:else}
@@ -126,7 +126,7 @@
     {/if}
     <div class="act">
       {#if answer.steps.length}<button class="btn small primary" onclick={apply}>Add this repair</button>{/if}
-      <button class="btn small ghost" onclick={close}>Discard</button>
+      <button class="btn small" onclick={close}>Discard</button>
     </div>
   {/if}
 
@@ -145,7 +145,5 @@
   textarea { height: auto; padding: 8px 10px; line-height: 1.5; font-size: 12px; resize: vertical; }
   pre { margin: 0; white-space: pre-wrap; font-family: var(--mono); font-size: 11.5px; line-height: 1.5; color: var(--muted); }
   ol { margin: 0; padding: 10px 10px 10px 34px; max-height: 200px; overflow: auto; border-radius: 6px; background: var(--well); font-family: var(--mono); font-size: 12px; line-height: 1.7; }
-  .link { border: 0; background: none; padding: 0; font-size: 12.5px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
-  .link:hover { color: var(--text); }
   .error { color: #ffd0d0; }
 </style>

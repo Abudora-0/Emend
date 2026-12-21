@@ -78,7 +78,7 @@
               <span class="pin" aria-hidden="true"></span>
               <div class="t-head">
                 <span class="mono t-name">{s.variable.label ?? s.variable.name}</span>
-                <button class="link" aria-label="Undo the change to {s.variable.name}" onclick={() => app.unstage(s.path)}>Undo</button>
+                <button class="btn tiny" aria-label="Undo the change to {s.variable.name}" onclick={() => app.unstage(s.path)}>Undo</button>
               </div>
               <div class="diff mono">
                 <span class="old"><s>{s.from}</s></span><span class="to">to</span><span class="new">{s.to}</span>
@@ -165,8 +165,6 @@
   .pin { position: absolute; left: 0; top: 3px; width: 12px; height: 12px; border-radius: 50%; background: var(--butter); box-shadow: 0 0 0 4px var(--panel); }
   .t-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
   .t-name { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .link { border: 0; background: none; color: var(--muted); font-size: 11.5px; padding: 1px 4px; border-radius: 5px; }
-  .link:hover { color: var(--text); text-decoration: underline; }
   .diff { margin-top: 6px; display: flex; align-items: center; gap: 8px; font-size: 13px; min-width: 0; }
   .diff .old { padding: 2px 8px; border-radius: 6px; background: var(--raised); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40%; }
   .diff .to { color: var(--faint); }

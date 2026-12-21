@@ -61,7 +61,7 @@
     {#if game.installed}
       <span class="hint">In the game.</span>
     {:else}
-      <button class="link forget" onclick={forget} disabled={busy}>Remove from this list</button>
+      <button class="btn small forget" onclick={forget} disabled={busy}>Remove from this list</button>
     {/if}
   </div>
 </div>

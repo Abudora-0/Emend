@@ -267,10 +267,15 @@ def _seeing(menu):
             if tour is None:
                 return value
             # The slot holds the menu as it was before the pick.
-            if chosen is not None:
-                for label in [c for c in chosen if c not in before]:
-                    chosen.remove(label)
-            renpy.save(SLOT % tour["slot"])
+            picked = [c for c in chosen if c not in before] if chosen is not None else []
+            for label in picked:
+                chosen.remove(label)
+            try:
+                renpy.save(SLOT % tour["slot"])
+            except Exception:
+                for label in picked:
+                    (getattr(chosen, "append", None) or chosen.add)(label)
+                raise
         except Exception:
             # Without somewhere to come back to, only the pick is played.
             return value

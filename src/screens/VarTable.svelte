@@ -17,7 +17,7 @@
   let sortKey = $state<SortKey | null>(null);
   let sortDir = $state(1);
 
-  const cols = $derived(smart ? "200px 190px 120px 150px minmax(0,1fr)" : "210px 80px 230px minmax(0,1fr)");
+  const cols = $derived(smart ? "minmax(130px,1.3fr) minmax(90px,1fr) 100px 140px minmax(0,1.5fr)" : "210px 80px 230px minmax(0,1fr)");
 
   const sorted = $derived.by(() => {
     if (smart || !sortKey) return rows;

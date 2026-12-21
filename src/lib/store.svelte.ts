@@ -1,4 +1,4 @@
-import { type AiSettings, api, errorText, type Game, type LibraryOut, type OpenOut, type Variable, type ViewMode } from "./api";
+import { type AiSettings, api, errorText, type Game, type Health, type LibraryOut, type OpenOut, type Variable, type ViewMode } from "./api";
 
 export type Screen = "library" | "editor" | "review" | "dowse" | "fix" | "trace" | "mods" | "profile" | "settings";
 
@@ -37,6 +37,8 @@ class AppState {
   selected = $state<string | null>(null);
   toast = $state<Toast | null>(null);
   busy = $state(false);
+  /** Keyed by path, time and size, so a changed save is read again. */
+  health = $state<Record<string, Health | "loading">>({});
   writes = $state<{ at: number; changed: number; backup: string | null; target: string }[]>([]);
   question = $state<Question | null>(null);
   scanning = $state(false);

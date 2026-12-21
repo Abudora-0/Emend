@@ -9,7 +9,6 @@
   import Loading from "../lib/Loading.svelte";
 
   let chosen = $state<string | null>(null);
-  let health = $state<Record<string, Health | "loading">>({});
   let restoreOpen = $state(false);
   let restorePoints = $state<Backup[]>([]);
 
@@ -28,13 +27,21 @@
   const shown = $derived(games.filter((g) => g.name.toLowerCase().includes(filter.trim().toLowerCase())));
   const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+  // A save the game has written over since is checked again.
+  const stamp = (s: SaveEntry) => `${s.path}|${s.modified}|${s.size}`;
+
   $effect(() => {
     for (const s of game?.saves ?? []) {
-      if (health[s.path]) continue;
-      health[s.path] = "loading";
+      const key = stamp(s);
+      if (app.health[key]) continue;
+      app.health[key] = "loading";
       api.saveHealth(s.path).then(
-        (h) => (health[s.path] = h),
-        (e) => (health[s.path] = { status: "unsupported", detail: errorText(e), engine: null, thumbnail: null, version: null }),
+        (h) => {
+          app.health[key] = h;
+        },
+        (e) => {
+          app.health[key] = { status: "unsupported", detail: errorText(e), engine: null, thumbnail: null, version: null };
+        },
       );
     }
   });
@@ -93,7 +100,7 @@
       await api.restoreBackup(b.path);
       app.notify("ok", `Restored ${name}.`);
       restoreOpen = false;
-      health = {};
+      app.health = {};
       await app.refreshLibrary();
     } catch (e) {
       app.notify("error", errorText(e));
@@ -136,13 +143,12 @@
   <section class="games" aria-label="Games">
     <div class="games-h">
       <span class="h">Library</span>
-      <span class="count">{plural(games.length, "game")}</span>
+      <span class="count">{plural(games.length, "game")}, scanned {since(app.scannedAt)}</span>
     </div>
     <div class="scanrow">
       <RescanButton busy={app.scanning} onclick={() => app.refreshLibrary()} />
-      <span class="count">Scanned {since(app.scannedAt)}</span>
       {#if shown.length}
-        <button class="link clear" title="Take these games off the list. No file is deleted." onclick={() => app.clearGames([...shown])}>
+        <button class="btn tiny danger clear" title="Take these games off the list. No file is deleted." onclick={() => app.clearGames([...shown])}>
           {filter.trim() ? `Clear ${shown.length} shown` : "Clear all"}
         </button>
       {/if}
@@ -192,12 +198,18 @@
         </div>
         <div class="rows">
           {#each game.saves as s (s.path)}
-            {@const h = health[s.path]}
+            {@const h = app.health[stamp(s)]}
             {@const p = pill(h)}
             {@const label = labels[s.path]}
             <div class="row" role="row">
               <button class="thumb" title="Where was I in this save?" aria-label="Where was I in {s.slot}" disabled={p.cls === "bad" || s.file_name === "persistent"} onclick={() => (recapOf = s.path)}>
-                {#if h && h !== "loading" && h.thumbnail}<img src={h.thumbnail} alt="" />{/if}
+                {#if h && h !== "loading" && h.thumbnail}
+                  <img src={h.thumbnail} alt="" />
+                {:else}
+                  <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                    <path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM14 3v5h5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+                  </svg>
+                {/if}
               </button>
               <span class="slot">
                 <span title={s.file_name}>{s.slot}</span>
@@ -240,10 +252,10 @@
     {/if}
     <div class="foot">
       <span>
-        {plural(app.library?.backup_count ?? 0, "restore point")}, {bytes(app.library?.backup_bytes ?? 0)}.
+        {app.library?.backup_count ? `${plural(app.library.backup_count, "restore point")}, ${bytes(app.library.backup_bytes)}.` : "No restore points yet."}
         {keep ? `The newest ${keep} per save are kept.` : "All are kept."}
       </span>
-      <button class="link" onclick={showRestore}>Restore a backup</button>
+      <button class="btn tiny" onclick={showRestore}>Restore a backup</button>
     </div>
   </section>
 </div>
@@ -353,7 +365,7 @@
   .rows { flex: 1; min-height: 0; overflow-y: auto; }
   .row { display: grid; grid-template-columns: 76px minmax(0, 1fr) 128px 64px 92px 140px; align-items: center; height: 54px; padding: 0 14px; border-bottom: 1px solid var(--line-soft); }
   .row.head { height: 34px; flex: none; background: var(--panel); border-bottom-color: var(--line); font-size: 12px; font-weight: 600; color: var(--muted); }
-  .thumb { width: 64px; height: 36px; padding: 0; border-radius: 4px; background: var(--raised); border: 1px solid var(--line-strong); overflow: hidden; }
+  .thumb { width: 64px; height: 36px; padding: 0; display: grid; place-items: center; border-radius: 4px; background: var(--raised); border: 1px solid var(--line-strong); color: var(--faint); overflow: hidden; }
   .thumb:hover:not(:disabled) { border-color: var(--bone); }
   .ver { display: block; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -379,8 +391,6 @@
   .pill.wait { color: var(--muted); background: var(--raised); }
   .none { padding: 18px 10px; margin: 0; font-size: 13px; color: var(--muted); }
   .foot { margin-top: auto; flex: none; display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--muted); }
-  .link { border: 0; background: none; color: var(--muted); font-size: 12px; padding: 2px 4px; border-radius: 4px; }
-  .link:hover { color: var(--text); text-decoration: underline; }
   .scrim { position: fixed; inset: 0; background: rgba(10, 12, 24, 0.6); display: grid; place-items: center; z-index: 40; }
   .dialog { width: 620px; max-height: 70vh; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-strong); border-radius: 10px; padding: 18px 20px; gap: 14px; }
   .dialog-h { display: flex; justify-content: space-between; align-items: center; }

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Cross from "../lib/Cross.svelte";
   import ScreenHeader from "../lib/ScreenHeader.svelte";
   import Fold from "../lib/Fold.svelte";
   import EngineLogo from "../lib/EngineLogo.svelte";
@@ -187,13 +188,13 @@
             <span role="cell">
               <button class="switch" role="switch" aria-checked={r.on} aria-label="Use rule {r.pattern}" onclick={() => updateRule(i, { on: !r.on })}><span></span></button>
             </span>
-            <span role="cell"><button class="x" aria-label="Delete rule {r.pattern}" title="Delete rule" onclick={() => removeRule(i)}>×</button></span>
+            <span role="cell"><button class="btn icon danger" aria-label="Delete rule {r.pattern}" title="Delete rule" onclick={() => removeRule(i)}><Cross /></button></span>
           </div>
         {:else}
           <p class="msg">{profile ? "No rules yet. Add one below, or sort the unsorted values on the right." : "Loading..."}</p>
         {/each}
         <form class="tr add" onsubmit={(e) => { e.preventDefault(); addRule(); }}>
-          <input class="field" bind:this={input} bind:value={pattern} placeholder="new pattern, for example heart_*" aria-label="New name pattern" />
+          <input class="field" bind:this={input} bind:value={pattern} placeholder="Pattern, like heart_*" aria-label="New name pattern" />
           <select class="select small" bind:value={lens} aria-label="Lens for the new rule">
             {#each RULE_LENSES as l (l)}<option value={l}>{l === "Noise" ? "Hidden as noise" : LENS[l].label}</option>{/each}
           </select>
@@ -215,7 +216,7 @@
             <div class="row">
               <span class="mono name" title={g.vars.map((v) => v.path).join("\n")}>{g.key}</span>
               {#if g.vars.length > 1}<span class="muted count">{g.vars.length} variables</span>{/if}
-              <button class="skip" onclick={() => choose(g.key, g.vars, null)}>Skip</button>
+              <button class="btn tiny skip" onclick={() => choose(g.key, g.vars, null)}>Skip</button>
             </div>
             <div class="mono muted val">{sample(g.vars)}</div>
             <div class="choices">
@@ -256,8 +257,6 @@
   .switch span { width: 16px; height: 16px; border-radius: 50%; background: var(--muted); transition: transform 0.12s; }
   .switch[aria-checked="true"] { background: var(--bone); }
   .switch[aria-checked="true"] span { background: var(--on-bone); transform: translateX(14px); }
-  .x { width: 26px; height: 26px; border: 0; border-radius: 4px; background: none; color: var(--faint); font-size: 17px; line-height: 1; }
-  .x:hover { color: var(--unsure); background: var(--raised); }
 
   section { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); }
   .hint { margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
@@ -266,8 +265,7 @@
   .name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .count { flex: none; font-size: 11.5px; }
   .val { font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .skip { margin-left: auto; flex: none; border: 0; background: none; padding: 2px 4px; font-size: 12px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
-  .skip:hover { color: var(--text); }
+  .skip { margin-left: auto; flex: none; }
   .choices { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
   .choices button { height: 26px; padding: 0; border-radius: 4px; border: 1px solid var(--line-strong); background: none; font-size: 11.5px; color: var(--c, var(--muted)); }
   .choices button:hover { background: var(--raised); border-color: var(--c, var(--faint)); }

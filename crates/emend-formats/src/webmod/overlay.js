@@ -550,6 +550,11 @@
     }
   }
 
+  function held(edit) {
+    const state = gameObject();
+    return edit.who === null ? state?.question?.globalAnswers?.[edit.prop] : state?.characters?.[edit.who]?.properties?.[edit.prop];
+  }
+
   function row(edit, label, value) {
     const line = element("label");
     line.appendChild(element("span", "", label));
@@ -563,11 +568,11 @@
     }
     input.addEventListener("change", () => {
       const next = typeof value === "boolean" ? input.checked : typeof value === "number" ? Number(input.value) : input.value;
-      if (Number.isNaN(next)) {
+      if (typeof value === "number" && (!input.value.trim() || !Number.isFinite(next))) {
         input.value = value;
         return;
       }
-      history.push({ edit, value });
+      history.push({ edit, value, next });
       undoButton.disabled = false;
       apply(edit, next);
       value = next;
@@ -645,7 +650,9 @@
   mine.querySelector(".open").addEventListener("click", () => (panel.classList.contains("up") ? panel.classList.remove("up") : open()));
   mine.querySelector('[data-act="close"]').addEventListener("click", () => panel.classList.remove("up"));
   undoButton.addEventListener("click", () => {
-    const last = history.pop();
+    // A value that has moved on, as after loading another save, is left alone.
+    let last = history.pop();
+    while (last && held(last.edit) !== last.next) last = history.pop();
     if (last) apply(last.edit, last.value);
     undoButton.disabled = !history.length;
     open();

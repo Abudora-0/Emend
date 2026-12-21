@@ -319,7 +319,7 @@
         <div class="save" class:on={s.path === selected}>
           {#if can}
             <input class="check" type="checkbox" checked={!skipped[s.path]} aria-label="Fix {s.slot}" onchange={(e) => (skipped[s.path] = !e.currentTarget.checked)} disabled={writing} />
-          {:else}
+          {:else if fixable.length}
             <span class="check-gap"></span>
           {/if}
           <button class="pick" aria-current={s.path === selected ? "true" : undefined} onclick={() => { selected = s.path; written = null; }}>
@@ -332,7 +332,7 @@
         </div>
       {/each}
       {#if ordered.length > SHOWN}
-        <button class="link more" onclick={() => (showAllSaves = !showAllSaves)}>{showAllSaves ? "Show fewer" : `Show ${ordered.length - SHOWN} more`}</button>
+        <button class="btn small more" onclick={() => (showAllSaves = !showAllSaves)}>{showAllSaves ? "Show fewer" : `Show ${ordered.length - SHOWN} more`}</button>
       {/if}
     </nav>
 
@@ -340,8 +340,8 @@
       {#if scan?.game_dir}
         <div class="against">
           <span class="muted small">Compared with {scan.game_dir}</span>
-          <button class="link" onclick={locate}>Change install folder</button>
-          {#if scan.chosen}<button class="link" onclick={resetFolder}>Reset</button>{/if}
+          <button class="btn tiny" onclick={locate}>Change install folder</button>
+          {#if scan.chosen}<button class="btn tiny" onclick={resetFolder}>Reset</button>{/if}
         </div>
       {/if}
 
@@ -489,7 +489,7 @@
           <span class="read muted">
             {loading ? "Reading the script..." : `Read ${plural(scan?.files ?? 0, "script file", "script files")} from the game folder`}{#if scan?.unreadable}, {scan.unreadable} unreadable{/if}
           </span>
-          <button class="link" onclick={() => gameDir && load(gameDir, true)} disabled={loading}>Read again</button>
+          <button class="btn tiny" onclick={() => gameDir && load(gameDir, true)} disabled={loading}>Read again</button>
         </div>
 
         {#if save.error}
@@ -668,8 +668,6 @@
   .summary { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--muted); }
   .summary b { color: var(--text); font-family: var(--mono); font-weight: 500; }
   .read { margin-left: auto; font-size: 11.5px; }
-  .link { border: 0; background: none; padding: 0; font-size: 12.5px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
-  .link:hover:not(:disabled) { color: var(--text); }
 
   .card { padding: 16px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
   .card p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--text-soft); }

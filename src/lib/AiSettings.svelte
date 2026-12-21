@@ -51,7 +51,7 @@
         {#if account.has_key}
           <div class="line">
             <span class="saved">Key saved</span>
-            <button class="btn small ghost" onclick={() => change(() => api.aiAccount(p.id, "", null))}>Remove</button>
+            <button class="btn small" onclick={() => change(() => api.aiAccount(p.id, "", null))}>Remove</button>
           </div>
         {:else}
           <form class="line" onsubmit={(e) => { e.preventDefault(); saveKey(p.id); }}>

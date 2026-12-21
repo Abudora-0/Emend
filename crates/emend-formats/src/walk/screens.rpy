@@ -86,10 +86,10 @@ screen zz_emend_walkthrough():
 
     $ zz_emend_walk.tidy()
 
-    if zz_emend_walk.in_menu() and not persistent.zz_emend_hints_off and not zz_emend_walk.UI["open"]:
+    if zz_emend_walk.in_menu() and not persistent.zz_emend_hints_off and not zz_emend_walk.opened():
         add zz_emend_walk.Hints()
 
-    if zz_emend_walk.UI["open"] and not _in_replay:
+    if zz_emend_walk.opened() and not _in_replay:
         use zz_emend_menu
     elif not _in_replay:
         frame:

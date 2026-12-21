@@ -150,6 +150,8 @@ fn renpy_slot(slot: &str) -> Option<String> {
         "auto" => format!("Auto {n}"),
         "quick" => format!("Quick {n}"),
         "_reload" => format!("Reload {n}"),
+        // Ren'Py writes one of these when the game crashes.
+        "_tracesave" => format!("Crash snapshot {n}"),
         "1" => format!("Slot {n}"),
         p if digits(p) => format!("Page {p}, slot {n}"),
         _ => return None,
@@ -372,6 +374,7 @@ mod tests {
         assert_eq!(slot_name("file3.rpgsave"), "Slot 3");
         assert_eq!(slot_name("file0.rmmzsave"), "Autosave");
         assert_eq!(slot_name("persistent"), "Persistent data");
+        assert_eq!(slot_name("_tracesave-2-LT1.save"), "Crash snapshot 2");
         assert_eq!(slot_name("b1-auto-10-LT1.save"), "Auto 10 (b1)");
         assert_eq!(slot_name("b1-2-3-LT1.save"), "Page 2, slot 3 (b1)");
         assert_eq!(slot_name("b1-1-4-LT1.save"), "Slot 4 (b1)");

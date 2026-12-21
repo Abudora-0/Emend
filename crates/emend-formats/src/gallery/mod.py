@@ -1,3 +1,4 @@
+import functools
 import inspect
 
 # Set while the game records its own progress, which must see the truth.
@@ -85,7 +86,10 @@ def open_records():
                     _open_record(cls, "unlocked", True)
                     _open_record(cls, "locked", False)
 
+# wraps() keeps the game's own name on these, so a save that holds one of the
+# functions can still be written.
 def _asked(original):
+    @functools.wraps(original)
     def ask(*args, **kwargs):
         if opened():
             return True
@@ -94,6 +98,7 @@ def _asked(original):
 
 # Watching a scene that was only opened here must not record it as earned.
 def _guarded(original):
+    @functools.wraps(original)
     def record(*args, **kwargs):
         if unlocking() and replaying():
             return False

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Cross from "./Cross.svelte";
   import { tick } from "svelte";
   import type { Game } from "./api";
   import EngineLogo from "./EngineLogo.svelte";
@@ -70,21 +71,21 @@
               <EngineLogo engine={g.engine} name={g.name} size={26} />
               <span>{g.name}</span>
             </button>
-            <button class="x" aria-label="Remove {g.name} from the library" title="Remove from library" onclick={() => app.removeGame(g)}>×</button>
+            <button class="btn icon danger x" aria-label="Remove {g.name} from the library" title="Remove from library" onclick={() => app.removeGame(g)}><Cross /></button>
           </li>
         {:else}
           <li class="none">No game has that name.</li>
         {/each}
       </ul>
       {#if shown.length}
-        <button
-          class="clear"
+        <div class="foot"><button
+          class="btn small danger"
           title="Take these games off the list. No file is deleted."
           onclick={() => {
             const listed = [...shown];
             open = false;
             app.clearGames(listed);
-          }}>{filter.trim() ? `Clear the ${shown.length} shown` : "Clear all"}</button>
+          }}>{filter.trim() ? `Clear the ${shown.length} shown` : "Clear all"}</button></div>
       {/if}
     </div>
   {/if}
@@ -92,7 +93,7 @@
 
 <style>
   .picker { position: relative; width: 100%; }
-  .trigger { width: 100%; height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font-size: 13px; text-align: left; }
+  .trigger { width: 100%; height: 36px; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font-size: 13px; text-align: left; }
   .trigger:hover { border-color: var(--faint); }
   .trigger span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .trigger svg { flex: none; color: var(--muted); }
@@ -106,9 +107,7 @@
   li.on { background: var(--raised); }
   .pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 5px 6px; border: 0; border-radius: 5px; background: none; text-align: left; font-size: 13px; }
   .pick span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .x { flex: none; width: 26px; height: 26px; margin-right: 4px; border: 0; border-radius: 4px; background: none; color: var(--faint); font-size: 17px; line-height: 1; }
-  .x:hover { color: var(--unsure); background: var(--line); }
-  .clear { height: 30px; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 5px 5px; background: none; color: var(--text-soft); font-size: 12.5px; }
-  .clear:hover { color: var(--unsure); background: var(--card); }
+  .x { width: 24px; height: 24px; margin-right: 6px; }
+  .foot { display: flex; justify-content: flex-end; padding-top: 6px; border-top: 1px solid var(--line); }
   .none { padding: 10px; font-size: 13px; color: var(--muted); }
 </style>

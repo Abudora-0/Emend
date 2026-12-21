@@ -287,7 +287,14 @@ UI = python_dict(open=False, tab="People", undo=python_dict())
 
 def ui(key, value):
     UI[key] = value
+    if key == "open":
+        UI["depth"] = len(renpy.game.contexts)
     renpy.restart_interaction()
+
+# The menu steps aside for what the game asks on top, such as a name or whether
+# to quit, which it would otherwise cover and take the Enter key from.
+def opened():
+    return UI["open"] and len(renpy.game.contexts) <= UI["depth"]
 
 def _slot(owner, part):
     return part if hasattr(owner, part) else "_" + part
@@ -398,7 +405,8 @@ def goal(var):
 def undoable():
     return python_dict((var, pair) for var, pair in UI["undo"].items() if _current(var) == pair[1])
 
-# Opens every route and raises each number as far as any check asks.
+# Opens every route and raises each number as far as any check asks. Numbers
+# that say where the story is, or that are better low, stay as they are.
 def open_routes():
     changed = undoable()
     for _, rows in variables():
@@ -409,7 +417,7 @@ def open_routes():
                 route = _route(var, True)
                 if route:
                     want = route[1]
-            elif var in _wanted():
+            elif var in _wanted() and not any(word in CLOCKS + UNWANTED for word in _words(var)):
                 want = max(now, _wanted()[var])
             if want != now:
                 changed[var] = (changed[var][0] if var in changed else now, want)

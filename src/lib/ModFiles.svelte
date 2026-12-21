@@ -217,8 +217,8 @@
       <div class="card">
         <div class="head">
           <span class="ftitle">Added ({changes.added.length})</span>
-          <button class="link end" onclick={() => setAll(changes!.added, out, true)}>Select all</button>
-          <button class="link" onclick={() => setAll(changes!.added, out, false)}>None</button>
+          <button class="btn tiny end" onclick={() => setAll(changes!.added, out, true)}>Select all</button>
+          <button class="btn tiny" onclick={() => setAll(changes!.added, out, false)}>None</button>
         </div>
         {@render rows(changes.added, out, true)}
       </div>
@@ -228,8 +228,8 @@
         <div class="head">
           <span class="ftitle">Changed or missing ({replaced.length})</span>
           {#if clean}
-            <button class="link end" onclick={() => setAll(replaced, restore, true)}>Select all</button>
-            <button class="link" onclick={() => setAll(replaced, restore, false)}>None</button>
+            <button class="btn tiny end" onclick={() => setAll(replaced, restore, true)}>Select all</button>
+            <button class="btn tiny" onclick={() => setAll(replaced, restore, false)}>None</button>
           {/if}
         </div>
         <p>
@@ -257,8 +257,8 @@
     <div class="card">
       <div class="head">
         <span class="ftitle">Look like a mod ({suspects.length})</span>
-        <button class="link end" onclick={() => setAll(suspects!.map((s) => s.path), out, true)}>Select all</button>
-        <button class="link" onclick={() => setAll(suspects!.map((s) => s.path), out, false)}>None</button>
+        <button class="btn tiny end" onclick={() => setAll(suspects!.map((s) => s.path), out, true)}>Select all</button>
+        <button class="btn tiny" onclick={() => setAll(suspects!.map((s) => s.path), out, false)}>None</button>
       </div>
       <p>
         The clear cases are selected. Check the others before you select them: taking out a file the game needs stops it from
@@ -299,11 +299,10 @@
 {/if}
 
 {#if info?.removals.length}
-  <p class="hint">
-    A removed mod can leave values behind in your saves. Open a save and run <button class="link" onclick={() => (app.screen = "fix")}
-      >Save Fix</button
-    > to see them.
-  </p>
+  <div class="act">
+    <span class="hint">A removed mod can leave values behind in your saves.</span>
+    <button class="btn small" onclick={() => (app.screen = "fix")}>Check them in Save Fix</button>
+  </div>
 {/if}
 
 <style>

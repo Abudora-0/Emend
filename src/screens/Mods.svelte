@@ -170,6 +170,4 @@
   .column :global(.hint) { font-size: 12.5px; color: var(--muted); }
   .column :global(.code) { font-family: var(--mono); font-size: 12px; padding: 1px 5px; border-radius: 5px; background: var(--well); color: var(--text); }
   .column :global(.msg.error) { color: #ffd0d0; }
-  .column :global(.link) { border: 0; background: none; padding: 0; font-size: 12.5px; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
-  .column :global(.link:hover:not(:disabled)) { color: var(--text); }
 </style>

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Cross from "./lib/Cross.svelte";
+  import Spinner from "./lib/Spinner.svelte";
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -105,10 +107,12 @@
   {#if dragging}
     <div class="drop" aria-hidden="true"><span>Drop a save file or a game folder</span></div>
   {/if}
-  {#if app.toast}
+  {#if app.busy}
+    <div class="toast" role="status"><Spinner size={14} /><span>Opening the save</span></div>
+  {:else if app.toast}
     <div class="toast {app.toast.kind}" role="status">
       <span>{app.toast.text}</span>
-      <button aria-label="Dismiss message" onclick={() => (app.toast = null)}>×</button>
+      <button class="btn icon" aria-label="Dismiss message" onclick={() => (app.toast = null)}><Cross /></button>
     </div>
   {/if}
   <Ask />
@@ -122,6 +126,4 @@
   .toast { position: fixed; left: 50%; bottom: 46px; transform: translateX(-50%); max-width: 720px; display: flex; gap: 14px; align-items: center; padding: 10px 12px 10px 16px; border-radius: 8px; background: var(--raised); border: 1px solid var(--line-strong); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); font-size: 13px; z-index: 50; }
   .toast.ok { border-color: #2f5a4a; }
   .toast.error { border-color: #6a3a45; color: #ffd0d0; }
-  .toast button { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; padding: 2px 6px; border-radius: 6px; }
-  .toast button:hover { color: var(--text); background: var(--line); }
 </style>

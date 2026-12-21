@@ -116,7 +116,7 @@
       <span class="hint">
         {out.installed ? "In the game." : `${out.choices} ${out.choices === 1 ? "choice changes" : "choices change"} something in this version.`}
       </span>
-      <button class="link read" onclick={() => load(saveDir, game, true)} disabled={loading}>{loading ? "Reading..." : "Read again"}</button>
+      <button class="btn small read" onclick={() => load(saveDir, game, true)} disabled={loading}>{loading ? "Reading..." : "Read again"}</button>
     </div>
   </div>
 
@@ -134,13 +134,13 @@
           <span class="mono var" title={n.var}>{n.var}</span>
           <input class="field" value={n.name} placeholder="hidden" aria-label={`Name for ${n.var}`} onchange={(e) => rename(n, e.currentTarget.value)} />
           <span class="uses muted">{n.uses} {n.uses === 1 ? "choice" : "choices"}</span>
-          <span class="reset">{#if n.name !== n.auto}<button class="link" onclick={() => rename(n, null)}>Reset</button>{/if}</span>
+          <span class="reset">{#if n.name !== n.auto}<button class="btn tiny" onclick={() => rename(n, null)}>Reset</button>{/if}</span>
         </div>
       {:else}
         <p>No name matches that.</p>
       {/each}
       {#if shown.length > 8}
-        <button class="link more" onclick={() => (all = !all)}>{all ? "Show fewer" : `Show ${shown.length - 8} more`}</button>
+        <button class="btn small more" onclick={() => (all = !all)}>{all ? "Show fewer" : `Show ${shown.length - 8} more`}</button>
       {/if}
     </div>
   {:else}

@@ -147,7 +147,7 @@
           <RescanButton busy={app.scanning} onclick={rescan} />
           <button class="btn small" onclick={addFolder}>Add folder</button>
           {#if lib?.folders.length}
-            <button class="btn small ghost" onclick={() => app.clearFolders()}>Clear all</button>
+            <button class="btn small" onclick={() => app.clearFolders()}>Clear all</button>
           {/if}
         </div>
         <p class="hint">Emend finds Ren'Py and RPG Maker saves on its own. Add a folder when a game keeps them somewhere else.</p>
@@ -156,11 +156,11 @@
             {#each showAll ? lib.folders : lib.folders.slice(0, SHOWN) as f (f)}
               <div class="item">
                 <span class="path mono grow">{f}</span>
-                <button class="btn small ghost" aria-label="Remove {f}" onclick={() => removeFolder(f)}>Remove</button>
+                <button class="btn small" aria-label="Remove {f}" onclick={() => removeFolder(f)}>Remove</button>
               </div>
             {/each}
             {#if lib.folders.length > SHOWN}
-              <button class="more" onclick={() => (showAll = !showAll)}>{showAll ? "Show fewer" : `Show ${lib.folders.length - SHOWN} more`}</button>
+              <div class="more"><button class="btn small" onclick={() => (showAll = !showAll)}>{showAll ? "Show fewer" : `Show ${lib.folders.length - SHOWN} more`}</button></div>
             {/if}
           </div>
         {/if}
@@ -264,8 +264,7 @@
   .path { font-size: 12px; color: var(--text-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .list { margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
   .item { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--line-soft); }
-  .more { width: 100%; height: 38px; border: 0; background: none; font-size: 12.5px; color: var(--muted); }
-  .more:hover { color: var(--text); background: var(--raised); }
+  .more { display: flex; justify-content: center; padding: 8px; }
   .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 8px; vertical-align: 1px; }
   .dot.ok { background: var(--progress); }
   .dot.warn { background: var(--money); }
