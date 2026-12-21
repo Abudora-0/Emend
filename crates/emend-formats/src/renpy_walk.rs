@@ -19,6 +19,26 @@ const PYTHON: [&str; 4] = [
     include_str!("walk/seeall.py"),
 ];
 const SCREENS: &str = include_str!("walk/screens.rpy");
+/// The shapes both mods' screens are drawn with.
+const ART: &str = include_str!("art.py");
+
+/// Python files indented into the body of one block.
+fn indented<'a>(parts: impl IntoIterator<Item = &'a str>) -> String {
+    let mut code = String::new();
+    for line in parts.into_iter().flat_map(|part| part.lines().chain([""])) {
+        if !line.is_empty() {
+            code.push_str("    ");
+            code.push_str(line);
+        }
+        code.push('\n');
+    }
+    code
+}
+
+/// The block that has to come before any style or screen that draws with it.
+pub(crate) fn art() -> String {
+    format!("init -6 python in zz_emend_art:\n\n{}", indented([ART]))
+}
 
 /// The script, with the names to show for variables. A name of "" hides one.
 pub fn script(names: &BTreeMap<String, String>) -> String {
@@ -28,19 +48,12 @@ pub fn script(names: &BTreeMap<String, String>) -> String {
         let (var, label) = (serde_json::Value::from(var.as_str()), serde_json::Value::from(label.as_str()));
         entries.push_str(&format!("        {var}: {label},\n"));
     }
-    let mut code = String::new();
-    for line in PYTHON.iter().flat_map(|part| part.lines().chain([""])) {
-        if !line.is_empty() {
-            code.push_str("    ");
-            code.push_str(line);
-        }
-        code.push('\n');
-    }
+    let (art, code) = (art(), indented(PYTHON));
     let screens = SCREENS.replace("\r\n", "\n");
     format!(
         "# Added by Emend. Shows what each choice changes and adds a mod menu. \
          To undo, delete this file and its .rpyc.\n\n\
-         init -5 python in zz_emend_walk:\n\n    NAMES = {{\n{entries}    }}\n\n{code}{screens}"
+         {art}init -5 python in zz_emend_walk:\n\n    NAMES = {{\n{entries}    }}\n\n{code}{screens}"
     )
 }
 

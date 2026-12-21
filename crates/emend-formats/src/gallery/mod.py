@@ -151,7 +151,8 @@ def swap(cls, name, answer):
 # again for each redraw while a gallery is up.
 def update_bar():
     bar = "zz_emend_gallery_bar"
-    if any(renpy.get_screen(name) is not None for name in SCREENS):
+    # The scenes gallery has its own buttons.
+    if any(renpy.get_screen(name) is not None for name in SCREENS if not name.startswith("zz_emend")):
         renpy.show_screen(bar)
     elif renpy.get_screen(bar) is not None:
         renpy.hide_screen(bar, layer="overlay")

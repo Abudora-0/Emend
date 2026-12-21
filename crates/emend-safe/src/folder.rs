@@ -62,7 +62,7 @@ fn walk(root: &Path, rel: &str, out: &mut BTreeMap<String, u64>) -> io::Result<(
 }
 
 /// Every file of the game with its size.
-fn list(root: &Path) -> io::Result<BTreeMap<String, u64>> {
+pub(crate) fn list(root: &Path) -> io::Result<BTreeMap<String, u64>> {
     let mut out = BTreeMap::new();
     walk(root, "", &mut out)?;
     Ok(out)

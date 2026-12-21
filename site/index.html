@@ -195,7 +195,7 @@
       </div>
       <div>
         <h3>See all</h3>
-        <p>Picking a choice plays each other answer first, goes back, then plays yours. Only your answer counts: stats and flags from the others are undone. It works where the answers meet again, and text you have seen stays recorded as seen.</p>
+        <p>Picking a choice plays each other answer first, goes back, then plays yours. The story follows your answer and keeps the progress the others earned, unless you switch that off. It works where the answers meet again, and text you have seen stays recorded as seen.</p>
       </div>
       <div>
         <h3>Which games</h3>
@@ -247,11 +247,11 @@
   <div class="fix-grid">
     <ul class="found">
       <li><b>Renamed or removed classes</b><span>matched by their fields, so a rename is repaired rather than lost</span></li>
-      <li><b>Missing resume points</b><span>labels that no longer exist in the script</span></li>
+      <li><b>Missing resume points</b><span>covered for every save by one small script you can remove</span></li>
       <li><b>New variables and leftovers</b><span>what the update added, and what it dropped</span></li>
     </ul>
     <div class="fix-note">
-      <p>The repair is written as a <strong>fixed copy in the first free slot</strong>. The original save is never touched. Saves kept outside the game folder (<code>%APPDATA%\RenPy</code>) ask once where the game is installed.</p>
+      <p><strong>Fix all saves</strong> at once, or only the one you pick. A repair to a save is written as a <strong>fixed copy in the first free slot</strong>. The original save is never touched. Saves kept outside the game folder (<code>%APPDATA%\RenPy</code>) ask once where the game is installed.</p>
       <p class="more">When no edit to a save can help, Save Fix reads the game's <code>traceback.txt</code>, names the cause, and where it can, adds a small fix to the game folder that you can undo.</p>
     </div>
   </div>
@@ -266,10 +266,10 @@
   </div>
   <dl class="tools">
     <div><dt>Trace</dt><dd>Follows a Ren'Py game's choices toward an ending, marks the best pick in each menu, and stages the values your save is short of.</dd></div>
-    <div><dt>Gallery unlock and lock</dt><dd>Ren'Py galleries, music rooms and replay screens get Unlock all and Lock unseen, and a game with no gallery gets one built from its scenes. For RPG Maker, it lists the switches each recollection scene waits for.</dd></div>
+    <div><dt>Gallery unlock and lock</dt><dd>Ren'Py galleries, music rooms and replay screens get Unlock all and Lock unseen, and a game with no gallery gets one built from its special moments. For RPG Maker, it lists the switches each recollection scene waits for.</dd></div>
     <div><dt>Where was I?</dt><dd>Open an old save to see which game version made it, the scene you stopped in and the last lines you read. With the game folder known, it counts the dialogue added since.</dd></div>
     <div><dt>Save names</dt><dd>Put a name and a note on any save. They stay on your computer and the save is not changed.</dd></div>
-    <div><dt>Mod files</dt><dd>Snapshot a game folder before a mod goes in, then see what it added or changed and move the added files out again.</dd></div>
+    <div><dt>Mod files</dt><dd>Snapshot a game folder before a mod goes in, or let Emend find the files that look like one, then move them out again.</dd></div>
   </dl>
 </section>
 
@@ -304,8 +304,8 @@
   <div class="releases" id="releases" aria-live="polite">
     <article class="rel">
       <div class="rel-main">
-        <h3>v0.6.0 <span class="tag">latest</span></h3>
-        <p>A redesigned app, fixing every save at once, Ask AI for errors Emend cannot fix itself, and a Both choice in the walkthrough.</p>
+        <h3>v0.7.0 <span class="tag">latest</span></h3>
+        <p>Save Fix covers every save or just one, See all keeps each path's progress, new walkthrough and gallery screens, and finding mod files.</p>
       </div>
       <a class="btn btn-bone" href="https://github.com/Abudora-0/Emend/releases/latest">Open on GitHub</a>
     </article>

@@ -19,7 +19,7 @@
   let loading = $state(false);
   let failure = $state<string | null>(null);
   let selected = $state<string | null>(null);
-  /** Chosen replacement per missing class; "" leaves it as is. */
+  /** Chosen replacement per missing class, used for every save that has it; "" leaves it as is. */
   let picks = $state<Record<string, string>>({});
   let writing = $state(false);
   let written = $state<{ path: string; slot: string } | null>(null);
@@ -112,20 +112,18 @@
 
   /** The class each missing one should point at, defaulting to Emend's suggestion. */
   function pick(f: Extract<Finding, { kind: "class_missing" }>) {
-    return picks[`${selected}|${f.class}`] ?? f.suggested ?? "";
+    return picks[f.class] ?? f.suggested ?? "";
   }
 
   function planFor(s: FixSave): [string, string][] {
     const out: [string, string][] = [];
     for (const f of s.findings) {
       if (f.kind !== "class_missing") continue;
-      const to = picks[`${s.path}|${f.class}`] ?? f.suggested ?? "";
+      const to = pick(f);
       if (to) out.push([f.class, to]);
     }
     return out;
   }
-
-  const plan = $derived(save ? planFor(save) : []);
 
   const modified = $derived(new Map((game?.saves ?? []).map((s) => [s.path, s.modified])));
   /** Newest first, so the save the player is on is fixed before the old ones. */
@@ -146,15 +144,24 @@
   const list = (names: string[]) => names.slice(0, 5).join(", ") + (names.length > 5 ? ` and ${names.length - 5} more` : "");
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-  /** Fixes every ticked save, one after the other. One failing does not stop the rest. */
-  async function fixAll() {
-    const todo = [...queue];
-    if (!todo.length) return;
+  /** Writes a fixed copy of each save, after adding the load fixes they need. One failing does not stop the rest. */
+  async function fix(copying: FixSave[], needed: LoadFix[]) {
+    const dir = gameDir;
+    if (!dir || (!copying.length && !needed.length)) return;
     writing = true;
     written = null;
-    steps = Object.fromEntries(todo.map((s) => [s.path, "waiting" as Step]));
+    let added = 0;
+    for (const f of needed) {
+      try {
+        await api.rescueSet(dir, f, true);
+        added++;
+      } catch (e) {
+        app.notify("error", errorText(e));
+      }
+    }
+    steps = Object.fromEntries(copying.map((s) => [s.path, "waiting" as Step]));
     let ok = 0;
-    for (const s of todo) {
+    for (const s of copying) {
       steps[s.path] = "working";
       try {
         const out = await api.fixWrite(s.path, planFor(s));
@@ -167,10 +174,11 @@
         app.notify("error", `${s.slot}: ${errorText(e)}`);
       }
     }
-    const failed = todo.length - ok;
-    if (ok) app.notify(failed ? "error" : "ok", `Fixed ${plural(ok, "save", "saves")}${failed ? `, ${failed} failed` : ""}. The originals were not touched.`);
+    const failed = copying.length - ok + needed.length - added;
+    const done = [ok && `${plural(ok, "fixed copy", "fixed copies")} written`, added && "load fix added to the game"].filter(Boolean).join(", ");
+    if (done) app.notify(failed ? "error" : "ok", `${done[0].toUpperCase()}${done.slice(1)}${failed ? `, ${failed} failed` : ""}. Your saves were not changed.`);
     writing = false;
-    await Promise.all([app.refreshLibrary(), gameDir && load(gameDir, false, true)]);
+    await Promise.all([app.refreshLibrary(), load(dir, !!added, true)]);
   }
 
   let applying = $state<LoadFix | null>(null);
@@ -194,6 +202,45 @@
   /** Fixes in place whose problem no longer shows, so they can still be undone. */
   const settled = $derived((rescue?.applied ?? []).filter((a) => !rescue?.issues.some((i) => FIX_OF[i.kind] === a)));
   const unknownError = $derived(rescue?.last_error && !rescue.last_error.recognised ? rescue.last_error : null);
+
+  const inPlace = (f: LoadFix) => !!rescue?.applied.includes(f) && !(f === "recovery" && rescue.outdated);
+  /** No point in the save's history is left in the script. */
+  const lost = (s: FixSave) => s.findings.some((f) => f.kind === "resume_missing" && f.steps_back === null);
+  const missing = (s: FixSave) => s.findings.flatMap((f) => (f.kind === "class_missing" ? [f.class] : []));
+  /** The scene it stopped in was removed, with nothing left to resume by. */
+  const gone = (s: FixSave) => s.findings.some((f) => f.kind === "resume_missing" && f.gone);
+  const lostSaves = $derived((scan?.saves ?? []).filter((s) => lost(s) && !gone(s)));
+  const goneSaves = $derived((scan?.saves ?? []).filter(gone).length);
+  const newerSaves = $derived(rescue?.issues.find((i) => i.kind === "newer_saves")?.saves ?? 0);
+  /** The game, or a script someone added, already resumes lost saves. */
+  const handled = $derived(!!rescue?.issues.some((i) => i.kind === "resume_lost" && (i.handler || !!i.added)));
+
+  /** The load fixes these saves need that are not in place yet. Moving scripts out is left to the user. */
+  function loadFixes(saves: FixSave[]): LoadFix[] {
+    const out: LoadFix[] = [];
+    for (const issue of rescue?.issues ?? []) {
+      if (issue.kind === "resume_lost" && !issue.handler && !issue.added && !inPlace("recovery") && saves.some((s) => lost(s) && !gone(s))) out.push("recovery");
+      if (issue.kind === "missing_names" && issue.names.length && !inPlace("old_names") && saves.some((s) => missing(s).length > planFor(s).length)) out.push("old_names");
+    }
+    return out;
+  }
+
+  const pending = $derived(loadFixes(scan?.saves ?? []));
+  const here = $derived(save ? { copy: fixable.find((s) => s.path === save.path), load: loadFixes([save]) } : null);
+
+  function status(s: FixSave): { text: string; tone: "ok" | "bad" | "" } {
+    if (copies[s.path]) return { text: `Fixed as ${copies[s.path]}`, tone: "ok" };
+    if (s.error) return { text: "Cannot read", tone: "bad" };
+    if (foreign) return { text: "Not checked", tone: "" };
+    if (missing(s).length && !inPlace("old_names")) {
+      return { text: planFor(s).length >= missing(s).length ? "Needs a fixed copy" : "Needs a choice", tone: "bad" };
+    }
+    if (gone(s) && !handled) return { text: "Its scene was removed", tone: "bad" };
+    if (lost(s) && !handled) {
+      return inPlace("recovery") ? { text: "Covered by the load fix", tone: "ok" } : { text: "Will not load", tone: "bad" };
+    }
+    return { text: "Loads", tone: "ok" };
+  }
 
   async function setFix(fix: LoadFix, on: boolean) {
     if (!gameDir) return;
@@ -267,8 +314,8 @@
         <Loading title="Reading the game's script" hint="Large games take a few seconds." />
       {/if}
       {#each showAllSaves ? ordered : ordered.slice(0, SHOWN) as s (s.path)}
-        {@const work = s.findings.filter(needsWork).length}
         {@const can = fixable.includes(s)}
+        {@const state = status(s)}
         <div class="save" class:on={s.path === selected}>
           {#if can}
             <input class="check" type="checkbox" checked={!skipped[s.path]} aria-label="Fix {s.slot}" onchange={(e) => (skipped[s.path] = !e.currentTarget.checked)} disabled={writing} />
@@ -278,8 +325,8 @@
           <button class="pick" aria-current={s.path === selected ? "true" : undefined} onclick={() => { selected = s.path; written = null; }}>
             <span class="name">{s.slot}{#if s.path === newest}<span class="newest">Newest</span>{/if}</span>
             <span class="muted small" class:old={s.version && gameVersion && s.version !== gameVersion}>{versionNote(s)}</span>
-            <span class="state" class:bad={(work || s.error) && !copies[s.path]} class:ok={copies[s.path] || (!foreign && !s.findings.length && !s.error)}>
-              {#if steps[s.path] === "working"}<Spinner size={11} /> Fixing{:else if copies[s.path]}Fixed as {copies[s.path]}{:else}{s.error ? "cannot read" : foreign ? "not checked" : s.findings.length ? plural(s.findings.length, "finding", "findings") : "healthy"}{/if}
+            <span class="state" class:bad={state.tone === "bad"} class:ok={state.tone === "ok"}>
+              {#if steps[s.path] === "working"}<Spinner size={11} /> Fixing{:else}{state.text}{/if}
             </span>
           </button>
         </div>
@@ -363,26 +410,35 @@
                 {:else}
                   The lines they stopped at are gone from the script. Emend adds a script that resumes at the last line of
                   dialogue the save remembers, or at the start of that part of the story. A save stopped inside a side scene can
-                  end at the main menu, and one with nothing recognisable left still fails to load.
+                  end at the main menu, and one with nothing recognisable left still fails to load. One script covers every save of this game.
                 {/if}
               </p>
             {/if}
+            {#if fix === "recovery" && on && rescue.outdated}
+              <p>The script in place is from an older Emend, which left some saves crashing after they resumed.</p>
+            {/if}
             {#if fix && (on || !nothing)}
               <div class="act">
+                {#if fix === "recovery" && on && rescue.outdated}
+                  <button class="btn small primary" onclick={() => setFix(fix, true)} disabled={applying !== null}>Update the fix</button>
+                {/if}
                 <button class="btn small" class:primary={!on} onclick={() => setFix(fix, !on)} disabled={applying !== null}>
                   {applying === fix ? "Working..." : on ? "Undo this fix" : "Apply fix"}
                 </button>
-                {#if on}<span class="hint">In place.</span>{/if}
+                {#if on && !(fix === "recovery" && rescue.outdated)}<span class="hint">In place.</span>{/if}
               </div>
             {/if}
           </div>
         {/each}
-        {#each settled as fix (fix)}
+        {#each settled as done (done)}
           <div class="card">
-            <div class="head"><span class="ftitle">{FIX_NAME[fix]}</span><span class="tag harmless">In place</span></div>
+            <div class="head"><span class="ftitle">{FIX_NAME[done]}</span><span class="tag harmless">In place</span></div>
             <div class="act">
-              <button class="btn small" onclick={() => setFix(fix, false)} disabled={applying !== null}>
-                {applying === fix ? "Working..." : "Undo this fix"}
+              {#if done === "recovery" && rescue.outdated}
+                <button class="btn small primary" onclick={() => setFix(done, true)} disabled={applying !== null}>Update the fix</button>
+              {/if}
+              <button class="btn small" onclick={() => setFix(done, false)} disabled={applying !== null}>
+                {applying === done ? "Working..." : "Undo this fix"}
               </button>
             </div>
           </div>
@@ -409,8 +465,18 @@
           <AskAi saveDir={gameDir} installed={scan.ai_repair} onchange={() => gameDir && load(gameDir, true, true)} />
         {/key}
       {/if}
-      {#if save && !foreign}
-        <div class="eyebrow">This save</div>
+      {#if save && !foreign && here}
+        <div class="thissave">
+          <div class="eyebrow">This save: {save.slot}</div>
+          {#if here.copy || here.load.length}
+            <button class="btn small primary" onclick={() => fix(here.copy ? [here.copy] : [], here.load)} disabled={writing || applying !== null}>Fix only this save</button>
+          {/if}
+        </div>
+        {#if here.load.includes("recovery")}
+          <p class="hint">Its fix is a small script in the game folder. It only acts on a save that cannot load, so it covers the other lost saves too.</p>
+        {:else if lost(save) && !gone(save) && inPlace("recovery")}
+          <p class="hint">The load fix covers this save. Start the game and load it.</p>
+        {/if}
       {/if}
 
       {#if failure}
@@ -454,11 +520,12 @@
               {#if f.candidates.length}
                 <label class="choose">
                   <span class="hint">Point it at</span>
-                  <select class="select small" value={pick(f)} onchange={(e) => (picks[`${selected}|${f.class}`] = e.currentTarget.value)}>
+                  <select class="select small" value={pick(f)} onchange={(e) => (picks[f.class] = e.currentTarget.value)}>
                     <option value="">Leave as is</option>
                     {#each f.candidates as c (c.name)}<option value={c.name}>store.{c.name}, {c.score}% of fields match</option>{/each}
                   </select>
                 </label>
+                <p class="hint">Your choice applies to every save that has this class.</p>
               {:else}
                 <p class="hint">No class in the current script looks like it. An earlier save, or the game's developer, may help.</p>
               {/if}
@@ -467,7 +534,12 @@
                 <span class="ftitle">{f.steps_back === null ? "The resume point is gone" : "The resume point moved"}</span>
                 <span class="tag {t}">{TAG[t]}</span>
               </div>
-              {#if f.steps_back === null}
+              {#if f.gone}
+                <p>
+                  The scene this save stopped in was removed from the game, and none of its recent lines are left, so there is
+                  nowhere to resume it. No fix can bring it back. Load an earlier save instead.
+                </p>
+              {:else if f.steps_back === null}
                 <p>
                   The line this save stopped at, and every earlier point in its history, are gone from the script. Ren'Py will
                   probably refuse to load it. Changing the save cannot help; see "Loading in this game" above.
@@ -507,6 +579,15 @@
     <aside>
       <section>
         <div class="eyebrow">Repair plan</div>
+        {#if lostSaves.length && !handled}
+          <p class="step">
+            <span class="tick">{inPlace("recovery") ? "\u2713" : "1"}</span>
+            <span>
+              Load fix for {plural(lostSaves.length, "save that lost its place", "saves that lost their place")}.
+              {inPlace("recovery") ? "In place." : "One script in the game folder covers them all."}
+            </span>
+          </p>
+        {/if}
         {#if fixable.length}
           <p class="hint">
             {plural(queue.length, "save", "saves")} will get a fixed copy, newest first. Your originals are not touched. Each copy goes in the first free slot.
@@ -525,17 +606,24 @@
               </div>
             {/each}
           </div>
-        {:else}
+        {/if}
+        {#if goneSaves && !handled}
+          <p class="hint">{plural(goneSaves, "save stopped", "saves stopped")} in a scene the game removed. {goneSaves === 1 ? "It" : "They"} cannot be fixed.</p>
+        {/if}
+        {#if newerSaves}
+          <p class="hint">{plural(newerSaves, "save is", "saves are")} from a newer game version and cannot be fixed here.</p>
+        {/if}
+        {#if !fixable.length && !pending.length}
           <p class="hint">
-            {foreign ? "Pick the right game folder first." : Object.keys(copies).length ? "Every fixable save has a fixed copy." : "No save here needs a fixed copy."}
+            {!scan ? "Waiting for the check to finish." : foreign ? "Pick the right game folder first." : "Nothing left to fix. Start the game and load a save."}
           </p>
         {/if}
         <div class="exp">
-          <b>Experimental.</b> Emend repairs the data in the save. If the story changed a lot between versions, the position in
-          the story can still be off. Try the fixed copy before you rely on it.
+          <b>Experimental.</b> Emend repairs what it can. If the story changed a lot between versions, the position in
+          the story can still be off. Try a fixed save before you rely on it.
         </div>
-        <button class="btn primary" onclick={fixAll} disabled={!queue.length || writing}>
-          {#if writing}<Spinner size={14} /> Fixing...{:else}{queue.length > 1 ? `Fix ${queue.length} saves` : queue.length ? "Fix 1 save" : "Nothing to fix"}{/if}
+        <button class="btn primary" onclick={() => fix([...queue], pending)} disabled={(!queue.length && !pending.length) || writing || applying !== null}>
+          {#if writing}<Spinner size={14} /> Fixing...{:else}{queue.length || pending.length ? "Fix all saves" : "Nothing to fix"}{/if}
         </button>
         {#if written && !writing}
           <div class="done">
@@ -550,6 +638,7 @@
 
 <style>
   .pickgame { width: 240px; flex: none; }
+  .thissave { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .against { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 11.5px; }
   .against .muted { overflow-wrap: anywhere; }
   .empty { margin: auto; max-width: 480px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }

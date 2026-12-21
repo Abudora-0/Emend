@@ -168,13 +168,49 @@ def _said(label):
         pass
     return re.sub(r"\{[^{}]*\}", "", label)
 
-# Notes beside each choice, never over one. Where there is no room at the side,
-# they go together in a list above or below the choices.
+# Each note as a small tag: a mark, its words and its colour.
+MARKS = {GOOD: u"\u25b2", BAD: u"\u25bc", SAME: u"\u25cf"}
+NOTE_MARKS = {"open": u"\u2197", "scene": u"\u2605", "close": u"\u2715", "lock": u"\u2715", "size": u"\u2261"}
+
+def _tags(location, index):
+    found = python_list()
+    text = hint(location, index)
+    if text == NOTHING:
+        found.append((MARKS[SAME], text, SAME))
+    elif text:
+        effects = [e for e in _own(_menu(location), index)[0] if _describe(*e)]
+        found.extend((MARKS[_tone(e)], _describe(*e), _tone(e)) for e in effects[:3])
+        if len(effects) > 3:
+            found.append((MARKS[SAME], "+%d more" % (len(effects) - 3), SAME))
+    try:
+        found.extend((NOTE_MARKS[kind], note, COLORS[kind]) for kind, note in notes(location, index))
+    except Exception:
+        pass
+    return found
+
+# Tags beside each choice, never over one. Where there is no room at the side,
+# the notes go together in a list above or below the choices.
 class Hints(renpy.Displayable):
-    def _text(self, text, height, **style):
-        return renpy.store.Text(
-            text, substitute=False, size=max(14, int(height / 52)), font="DejaVuSans.ttf",
-            color="#e6e6e6", outlines=[(3, "#000000cc", 0, 0)], **style)
+    def _text(self, text, size, color="#e6e6e6", **style):
+        return renpy.store.Text(text, substitute=False, size=max(11, size), font="DejaVuSans.ttf", color=color, **style)
+
+    # One tag, drawn: a rounded dark pill with its mark in a coloured dot.
+    def _tag(self, tag, width, height, st, at):
+        mark, words, color = tag
+        art = renpy.store.zz_emend_art
+        across = art.px(18)
+        label = renpy.render(self._text(words.replace("{", "{{"), art.px(13), color), width, height, st, at)
+        lw, lh = [int(n) for n in label.get_size()]
+        w, h = art.px(4) + across + art.px(7) + lw + art.px(11), max(across, lh) + art.px(6)
+        drawn = renpy.Render(w, h)
+        drawn.blit(renpy.render(art.skin("#1d2027f0", 12), w, h, st, at), (0, 0))
+        top = (h - across) // 2
+        drawn.blit(renpy.render(art.dot(color, 18), across, across, st, at), (art.px(4), top))
+        sign = renpy.render(self._text(mark, art.px(11), art.INK), width, height, st, at)
+        sw, sh = sign.get_size()
+        drawn.blit(sign, (int(art.px(4) + (across - sw) / 2.0), int(top + (across - sh) / 2.0)))
+        drawn.blit(label, (art.px(4) + across + art.px(7), (h - lh) // 2))
+        return drawn, w, h
 
     def _choices(self):
         for focus in renpy.display.focus.focus_list:
@@ -194,42 +230,53 @@ class Hints(renpy.Displayable):
         listed = []
         for (x, y, w, h), choice in choices:
             try:
-                text = _markup(choice.location, choice.value)
+                tags = [self._tag(t, width, height, st, at) for t in _tags(choice.location, choice.value)]
+                if tags and not self._beside(drawn, tags, (x, y, w, h), taken, width):
+                    text = _markup(choice.location, choice.value)
+                    listed.append(u"{b}%s{/b}   %s" % (_said(choice.label).replace("{", "{{"), text.replace("\n", u"  \u00b7  ")))
             except Exception:
                 # A hint is never worth an error in the game.
                 continue
-            if text and not self._beside(drawn, text, (x, y, w, h), taken, width, height, st, at):
-                listed.append(u"{b}%s{/b}   %s" % (_said(choice.label).replace("{", "{{"), text.replace("\n", u"  ·  ")))
         if listed:
             self._list(drawn, listed, [rect for rect, _ in choices], width, height, st, at)
         # The buttons are known one frame after they are drawn.
         renpy.redraw(self, 0.1)
         return drawn
 
-    def _beside(self, drawn, text, choice, taken, width, height, st, at):
+    # In a row beside the choice, or one above another where a row is too wide.
+    def _beside(self, drawn, tags, choice, taken, width):
         x, y, w, h = choice
-        for right, room in ((True, width - x - w - 24), (False, x - 24)):
-            if room < width * 0.14:
-                continue
-            label = self._text(text, height, text_align=0.0 if right else 1.0)
-            rendered = renpy.render(label, int(room), height, st, at)
-            tw, th = rendered.get_size()
-            rect = (x + w + 12 if right else x - 12 - tw, y + (h - th) / 2, tw, th)
-            if not any(_overlaps(rect, other) for other in taken):
-                drawn.blit(rendered, (int(rect[0]), int(rect[1])))
+        gap = renpy.store.zz_emend_art.px(6)
+        row = (sum(t[1] for t in tags) + gap * (len(tags) - 1), max(t[2] for t in tags))
+        column = (max(t[1] for t in tags), sum(t[2] for t in tags) + gap * (len(tags) - 1))
+        for in_row, (tw, th) in ((True, row), (False, column)):
+            for right in (True, False):
+                left = x + w + 2 * gap if right else x - 2 * gap - tw
+                rect = (left, y + (h - th) / 2.0, tw, th)
+                if left < gap or left + tw > width - gap or any(_overlaps(rect, other) for other in taken):
+                    continue
+                at_x, at_y = left, rect[1]
+                for picture, pw, ph in tags:
+                    if in_row:
+                        drawn.blit(picture, (int(at_x), int(at_y + (th - ph) / 2.0)))
+                        at_x += pw + gap
+                    else:
+                        drawn.blit(picture, (int(left if right else left + tw - pw), int(at_y)))
+                        at_y += ph + gap
                 taken.append(rect)
                 return True
         return False
 
     def _list(self, drawn, lines, choices, width, height, st, at):
-        rendered = renpy.render(self._text("\n".join(lines), height), int(width * 0.7), height, st, at)
-        w, h = rendered.get_size()
+        art = renpy.store.zz_emend_art
+        rendered = renpy.render(self._text("\n".join(lines), art.px(14)), int(width * 0.7), height, st, at)
+        w, h = [int(n) for n in rendered.get_size()]
         first = min(y for _, y, _, _ in choices)
         last = max(y + tall for _, y, _, tall in choices)
         y = first - h - 30 if first >= height - last else last + 30
         y = int(max(8, min(y, height - h - 8)))
         x = int((width - w) / 2)
-        back = renpy.render(renpy.store.Solid("#12151ce6"), w + 32, h + 20, st, at)
+        back = renpy.render(art.skin("#1d2027f2", 14), w + 32, h + 20, st, at)
         drawn.blit(back, (x - 16, y - 10))
         drawn.blit(rendered, (x, y))
 
@@ -323,6 +370,21 @@ def _wanted():
 def short(label, who):
     rest = label[len(who):].strip() if who else label
     return rest[:1].upper() + rest[1:] if rest else label
+
+# How far a number is toward the most the story asks of it, from 0 to 1.
+def share(var):
+    wanted, now = _wanted().get(var), _current(var)
+    if not wanted or wanted < 0 or now is None or isinstance(now, bool):
+        return None
+    return max(0.0, min(1.0, now / float(wanted)))
+
+# A person's initial and the colour behind it.
+def initial(who):
+    return _said(who).strip()[:1].upper().replace("{", "{{")
+
+def face(who):
+    colors = renpy.store.zz_emend_art.FACES
+    return colors[sum(ord(c) for c in who) % len(colors)]
 
 # What the story's highest check of a number still asks for.
 def goal(var):

@@ -78,9 +78,9 @@
     }
   }
 
-  async function restore(saveDir: string) {
+  async function restore(saveDirs: string[]) {
     try {
-      app.library = await api.setRemoved(saveDir, false);
+      app.library = await api.setRemoved(saveDirs, false);
     } catch (e) {
       app.notify("error", errorText(e));
     }
@@ -146,6 +146,9 @@
           <h2>Save folders <span class="count">{lib?.folders.length ?? 0}</span></h2>
           <RescanButton busy={app.scanning} onclick={rescan} />
           <button class="btn small" onclick={addFolder}>Add folder</button>
+          {#if lib?.folders.length}
+            <button class="btn small ghost" onclick={() => app.clearFolders()}>Clear all</button>
+          {/if}
         </div>
         <p class="hint">Emend finds Ren'Py and RPG Maker saves on its own. Add a folder when a game keeps them somewhere else.</p>
         {#if lib?.folders.length}
@@ -162,7 +165,10 @@
           </div>
         {/if}
         {#if lib?.removed.length}
-          <h3>Removed from the library</h3>
+          <div class="titlerow">
+            <h3>Removed from the library</h3>
+            <button class="btn small" onclick={() => restore(lib.removed.map((g) => g.save_dir))}>Restore all</button>
+          </div>
           <p class="hint">Their saves are still on disk. Restore one to see it again.</p>
           <div class="list">
             {#each lib.removed as g (g.save_dir)}
@@ -172,7 +178,7 @@
                   <div class="label">{g.name}</div>
                   <div class="path mono">{g.save_dir}</div>
                 </div>
-                <button class="btn small" aria-label="Restore {g.name}" onclick={() => restore(g.save_dir)}>Restore</button>
+                <button class="btn small" aria-label="Restore {g.name}" onclick={() => restore([g.save_dir])}>Restore</button>
               </div>
             {/each}
           </div>

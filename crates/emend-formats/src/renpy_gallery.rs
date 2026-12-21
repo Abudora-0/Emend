@@ -355,10 +355,11 @@ pub fn script(g: &Galleries) -> String {
         .filter(|n| !n.starts_with('_'))
         .collect();
     let added = if custom { SCENES_SCREENS.replace("\r\n", "\n") } else { String::new() };
+    let art = crate::renpy_walk::art();
     format!(
         "# Added by Emend. Adds Unlock and Lock buttons to the game's galleries, or a gallery of its scenes \
          when it has none. To undo, delete this file and its .rpyc.\n\n\
-         init 999 python in zz_emend_gallery:\n\n    WORDS = {}\n    REWARDS = {}\n    SCREENS = {}\n    ATTRIBUTES = {}\n\n{code}{}",
+         {art}init 999 python in zz_emend_gallery:\n\n    WORDS = {}\n    REWARDS = {}\n    SCREENS = {}\n    ATTRIBUTES = {}\n\n{code}{}",
         tuple(WORDS),
         tuple(REWARDS),
         tuple(&screens.into_iter().collect::<Vec<_>>()),

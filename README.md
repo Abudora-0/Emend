@@ -71,7 +71,7 @@ A profile keeps name rules for one game: `aff_*` is Hearts, `tk_*` is Items. Sor
 
 ### Save Fix (experimental, Ren'Py)
 
-After a game update renames a class, old saves can stop loading. Save Fix checks every save of a game against the game's current script. It reads `.rpy`, `.rpyc` and `.rpa` files and never runs them. It reports classes that were renamed or removed, resume points that no longer exist, new variables and leftovers. A renamed class is matched by its fields. The repair goes into a fixed copy in the first free slot, and the original save is never touched. Saves kept outside the game folder (`%APPDATA%\RenPy`) make Emend ask once where the game is installed.
+After a game update renames a class, old saves can stop loading. Save Fix checks every save of a game against the game's current script. It reads `.rpy`, `.rpyc` and `.rpa` files and never runs them. It reports classes that were renamed or removed, resume points that no longer exist, new variables and leftovers. A renamed class is matched by its fields. The repair goes into a fixed copy in the first free slot, and the original save is never touched. **Fix all saves** does this for every save of the game and adds the load fixes they need; **Fix only this save** does it for the one selected. A save that lost its resume point is covered by one script in the game folder, which acts only on saves that cannot load. A save whose scene was removed from the game, with none of its lines left, cannot be fixed, and Save Fix says so. Saves kept outside the game folder (`%APPDATA%\RenPy`) make Emend ask once where the game is installed.
 
 **Trace** (experimental, Ren'Py) follows a game's choices toward an ending. It reads the script
 (`.rpy` source, or `.rpyc` when a game ships none), finds the conditions that send the story to an
@@ -92,7 +92,7 @@ A choice is green when it helps, red when a value drops or a route or scene is m
 - whose scene it leads to or is needed for, for games that unlock a gallery with `renpy.end_replay()`.
 - how much of the story is its own: a separate path, its own scene with a character, or a few different lines.
 
-**See all** is a switch beside the button, off by default. With it on, picking a choice first plays each other answer up to where it comes back to your story, loads the game back to the choice, then plays your answer. Only your answer counts: stats and flags from the others are undone. `Next` skips to the following answer and `Stop` returns to the choice.
+**See all** is a switch beside the button, off by default. With it on, picking a choice first plays each other answer up to where it comes back to your story, loads the game back to the choice, then plays your answer. The story follows your answer, and progress the others earned (higher stats, opened routes, items) is kept; turn off **Keep every path's progress** in the walkthrough menu to count only your own. `Next` skips to the following answer and `Stop` returns to the choice.
 
 - It needs the answers to meet again. Routes that split for good, and lists of questions you return to, are left alone. A game over is shown and then undone.
 - While another answer plays, rollback and autosave are off. It uses a temporary save slot, `_emend_seeall-0`, and removes it.
@@ -125,7 +125,7 @@ The notes follow what the code does, not what the story means. Logic in unusual 
 
 For **Ren'Py**, the Mods tab adds `game/zz_emend_gallery.rpy`. The game's gallery, music room and replay screens get two buttons. **Unlock all** shows every scene, picture and track, including in games that keep their own unlock records with an `unlocked` property on a class (trophies and achievements are left alone). **Lock unseen** shows only what you have reached by playing. Only what the screen draws changes: nothing is written to the game's records, and a scene watched while unlocked still counts as unseen. Galleries that check the game's own variables are listed with their conditions, so you can stage the values in the Editor.
 
-A **Ren'Py** game with no gallery at all gets one built from its story. The same script reads the game's scenes as it starts, cuts the pictures into numbered scenes at labels and fades to black or white, names each after who speaks in it, and adds a **Scenes** button to the main menu and game menu. A scene opens once you have seen one of its pictures, and Unlock all and Lock unseen work on it. Videos shown in the story are in the scenes but never in the thumbnails. Tried on one game with about 900 pictures, on Ren'Py 7.4 and 8.
+A **Ren'Py** game with no gallery at all gets one built from its story. The same script reads the game's scenes as it starts, cuts the pictures at labels and fades to black or white, keeps the special moments (videos, animations, event art and scenes the game names as such), names each after who speaks in it, and adds a **Scenes** button to the main menu and game menu. They are shown twelve to a page. A scene opens once you have seen one of its pictures, and Unlock all and Lock unseen work on it. Videos shown in the story are in the scenes but never in the thumbnails. Tried on one game with about 900 pictures, on Ren'Py 7.4 and 8.
 
 For **RPG Maker MV and MZ**, Emend reads the maps in the game's `data` folder that look like a recollection room and lists the switches and variables their scenes wait for. Stage what is missing in a save, review it and write it like any other edit, with a restore point.
 
@@ -146,7 +146,7 @@ In the Library, **Name** puts a name and a note on any save, for every engine. E
 
 ### Removing a mod (experimental)
 
-In the Mods tab, **Files** takes a snapshot of a game folder before a mod goes in, then shows what was added or changed. Without a snapshot, compare with a clean copy of the same version. Added files move to a folder beside the game and can be put back. Changed or missing files can only be restored from a clean copy. Saves, caches and logs are left alone. To see values a removed mod left in a save, open it in Save Fix.
+In the Mods tab, **Files** takes a snapshot of a game folder before a mod goes in, then shows what was added or changed. Without a snapshot, compare with a clean copy of the same version, or use **Find mod files**, which lists the files that look like a mod's for you to check and move out. Added files move to a folder beside the game and can be put back. Changed or missing files can only be restored from a clean copy. Saves, caches and logs are left alone. To see values a removed mod left in a save, open it in Save Fix.
 
 For Unity games the same screen names the mod loader (BepInEx, MelonLoader, IPA or Unity Mod Manager) and its plugins. Emend does not add or configure Unity mods or change game assets or code.
 

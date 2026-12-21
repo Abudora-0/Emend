@@ -35,7 +35,7 @@ export interface Profile { game: string; rules: Rule[]; skipped: string[]; names
 export interface ProfileOut { profile: Profile; file: string }
 export type Finding =
   | { kind: "class_missing"; class: string; objects: number; candidates: { name: string; score: number }[]; suggested: string | null }
-  | { kind: "resume_missing"; steps_back: number | null }
+  | { kind: "resume_missing"; steps_back: number | null; gone: boolean }
   | { kind: "new_variables"; names: string[] }
   | { kind: "leftovers"; names: string[] };
 export type LoadFix = "old_names" | "recovery" | "loose_scripts";
@@ -49,6 +49,7 @@ export interface Rescue {
   last_error: { message: string; report: string; recognised: boolean; during_load: boolean } | null;
   issues: LoadIssue[];
   applied: LoadFix[];
+  outdated: boolean;
 }
 export interface FixSave { path: string; file_name: string; slot: string; version: string | null; findings: Finding[]; error: string | null }
 export interface FixScan {
@@ -89,6 +90,7 @@ export interface RoomNeed {
 export interface RoomsOut { readable: boolean; maps: string[]; entries: { map: string; event: string; needs: RoomNeed[] }[] }
 export interface Removal { id: string; taken: number; moved: string[]; placed: [string, number][] }
 export interface ModFiles { snapshot: number | null; removals: Removal[]; holding: string | null }
+export interface Suspect { path: string; why: string; sure: boolean }
 export interface Changes { added: string[]; changed: string[]; missing: string[] }
 export interface Unity { backend: "Mono" | "IL2CPP"; loaders: { name: string; plugins: string[] }[]; proxies: string[] }
 export type ViewMode = "classic" | "smart";
@@ -109,7 +111,8 @@ export const api = {
   library: () => invoke<LibraryOut>("library"),
   addFolder: (path: string) => invoke<LibraryOut>("add_folder", { path }),
   removeFolder: (path: string) => invoke<LibraryOut>("remove_folder", { path }),
-  setRemoved: (saveDir: string, removed: boolean) => invoke<LibraryOut>("set_removed", { saveDir, removed }),
+  clearFolders: () => invoke<LibraryOut>("clear_folders"),
+  setRemoved: (saveDirs: string[], removed: boolean) => invoke<LibraryOut>("set_removed", { saveDirs, removed }),
   saveHealth: (path: string) => invoke<Health>("save_health", { path }),
   recap: (path: string) => invoke<Recap>("recap", { path }),
   openSave: (path: string) => invoke<OpenOut>("open_save", { path }),
@@ -159,6 +162,7 @@ export const api = {
   modFiles: (root: string) => invoke<ModFiles>("mod_files", { root }),
   modSnapshot: (root: string) => invoke<ModFiles>("mod_snapshot", { root }),
   modCompare: (root: string, clean: string | null) => invoke<Changes>("mod_compare", { root, clean }),
+  modSuspects: (root: string) => invoke<Suspect[]>("mod_suspects", { root }),
   modTakeOut: (root: string, out: string[], clean: string | null, restore: string[]) =>
     invoke<ModFiles>("mod_take_out", { root, out, clean, restore }),
   modPutBack: (root: string, id: string) => invoke<ModFiles>("mod_put_back", { root, id }),

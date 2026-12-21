@@ -40,6 +40,8 @@ pub struct Script {
     /// The compiled lines of dialogue in the game's own scripts, without
     /// translations.
     pub said: Vec<(String, i64, i64)>,
+    /// How often each of those lines' text appears.
+    pub lines: HashMap<String, u32>,
     /// Functions defined with `def`.
     pub defs: HashSet<String>,
     /// `(variable, shown name)` for each `Character` the game defines.
@@ -258,6 +260,9 @@ impl Script {
                             && !key.0.starts_with("game/tl/")
                         {
                             self.said.push(key.clone());
+                            if let Some(what) = text("what") {
+                                *self.lines.entry(what.to_string()).or_default() += 1;
+                            }
                         }
                         self.nodes.insert(key);
                     }
@@ -511,6 +516,11 @@ fn rpa_entries(path: &Path) -> Result<Vec<RpaEntry>> {
     Ok(out)
 }
 
+/// The names of the files inside a Ren'Py archive.
+pub fn archived_files(path: &Path) -> Result<Vec<String>> {
+    Ok(rpa_entries(path)?.into_iter().map(|e| e.name).collect())
+}
+
 pub(crate) fn str_of(p: &Pickle, id: Id) -> Option<&str> {
     match &p.objs[id] {
         PObj::Scalar { value: Value::Str(s), .. } => Some(s),
@@ -590,7 +600,8 @@ pub enum Finding {
     ClassMissing { class: String, objects: usize, candidates: Vec<Candidate>, suggested: Option<String> },
     /// The statement the save resumes at is gone. Ren'Py rolls back to the
     /// newest earlier point that still exists, if there is one.
-    ResumeMissing { steps_back: Option<usize> },
+    /// `gone` means nothing the save remembers is left, so no fix can place it.
+    ResumeMissing { steps_back: Option<usize>, gone: bool },
     /// Variables the game added since; it fills in their defaults on load.
     NewVariables { names: Vec<String> },
     /// Variables the script no longer mentions.
@@ -698,7 +709,8 @@ pub fn diagnose(save: &[u8], script: &Script) -> Result<Diagnosis> {
 
     let resume = resume_check(&p, script, &script.nodes);
     if let Some(steps_back) = resume {
-        findings.push(Finding::ResumeMissing { steps_back });
+        let gone = steps_back.is_none() && nothing_left(&p, script);
+        findings.push(Finding::ResumeMissing { steps_back, gone });
     }
     let stuck = resume == Some(None);
     let stuck_by_override =
@@ -791,6 +803,39 @@ fn resume_check(p: &Pickle, script: &Script, nodes: &HashSet<(String, i64, i64)>
         true => None,
         false => Some(newest.iter().position(|&rb| exists(rb) == Some(true))),
     }
+}
+
+/// Nothing to resume by: none of the files the save passed through is still in
+/// the script, and none of its dialogue appears there exactly once. Mirrors
+/// what the recovery script looks for.
+fn nothing_left(p: &Pickle, script: &Script) -> bool {
+    let PObj::Tuple(parts) = &p.objs[p.root] else { return false };
+    let (Some(&roots), Some(&log)) = (parts.first(), parts.get(1)) else { return false };
+    if script.lines.is_empty() {
+        return false;
+    }
+    let files: HashSet<&str> = script.nodes.iter().map(|n| n.0.as_str()).collect();
+    let passed = attrs(p, log).get("log").is_some_and(|&list| {
+        let PObj::List(rollbacks) = &p.objs[list] else { return false };
+        rollbacks.iter().any(|&rb| {
+            let current = attrs(p, rb).get("context").and_then(|&c| attrs(p, c).get("current").copied());
+            let Some(PObj::Tuple(t)) = current.map(|c| &p.objs[c]) else { return false };
+            t.first().and_then(|&f| str_of(p, f)).is_some_and(|f| files.contains(f))
+        })
+    });
+    if passed {
+        return false;
+    }
+    let root = |name: &str| p.entries(roots)?.iter().find(|&&(k, _)| str_of(p, k) == Some(name)).map(|&(_, v)| v);
+    let history: &[Id] = match root("store._history_list").map(|l| &p.objs[l]) {
+        Some(PObj::List(items)) | Some(PObj::Inst { items, .. }) => items,
+        _ => &[],
+    };
+    !history
+        .iter()
+        .filter_map(|&entry| attrs(p, entry).get("what").copied())
+        .chain(root("store._last_say_what"))
+        .any(|what| str_of(p, what).is_some_and(|w| script.lines.get(w) == Some(&1)))
 }
 
 /// True when any rollback entry is a statement of this game's script. The

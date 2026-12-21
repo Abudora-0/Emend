@@ -16,6 +16,7 @@ use emend_formats::rpgmaker_gallery::{self, Table};
 use emend_formats::web_walk;
 use emend_library::unity::Unity;
 use emend_safe::folder::{self, Baseline, Changes, Removal};
+use emend_safe::suspects::{self, Suspect};
 use emend_formats::{open, verify_roundtrip, DocInfo, SaveDoc};
 use emend_library::{Game, SaveEntry};
 use emend_safe::{fingerprint, Backup, WritePlan};
@@ -184,15 +185,31 @@ async fn remove_folder(state: State<'_, AppState>, path: PathBuf) -> CmdResult<L
     Ok(library_out(&state))
 }
 
-/// Takes a game out of the library, or puts it back. No file is touched.
+/// Forgets every folder the user added. Games Emend finds on its own stay, and
+/// no file is touched.
 #[tauri::command]
-async fn set_removed(state: State<'_, AppState>, save_dir: PathBuf, removed: bool) -> CmdResult<LibraryOut> {
+async fn clear_folders(state: State<'_, AppState>) -> CmdResult<LibraryOut> {
     {
         let mut cfg = state.config.lock().unwrap();
-        if removed {
-            cfg.hidden.insert(save_dir);
-        } else {
-            cfg.hidden.remove(&save_dir);
+        cfg.folders.clear();
+        state.save_config(&cfg);
+    }
+    Ok(library_out(&state))
+}
+
+/// Takes games out of the library, or puts them back. No file is touched.
+#[tauri::command]
+async fn set_removed(state: State<'_, AppState>, save_dirs: Vec<PathBuf>, removed: bool) -> CmdResult<LibraryOut> {
+    {
+        let mut cfg = state.config.lock().unwrap();
+        for dir in save_dirs {
+            if removed {
+                // A web game is only on the list because it was opened.
+                cfg.web_games.remove(&dir);
+                cfg.hidden.insert(dir);
+            } else {
+                cfg.hidden.remove(&dir);
+            }
         }
         state.save_config(&cfg);
     }
@@ -1705,6 +1722,15 @@ async fn mod_compare(state: State<'_, AppState>, root: PathBuf, clean: Option<Pa
     }
 }
 
+/// Files that look added by a mod, for a game with no clean copy to compare with.
+#[tauri::command]
+async fn mod_suspects(root: PathBuf) -> CmdResult<Vec<Suspect>> {
+    if !root.is_dir() {
+        return Err("that folder is not there".into());
+    }
+    blocking(move || suspects::suspects(&root)).await
+}
+
 /// Moves added files beside the game, and brings changed ones back from the
 /// clean copy. Both can be undone.
 #[tauri::command]
@@ -1875,6 +1901,7 @@ pub fn run() {
             add_folder,
             remove_folder,
             set_removed,
+            clear_folders,
             save_health,
             recap,
             open_save,
@@ -1891,6 +1918,7 @@ pub fn run() {
             mod_files,
             mod_snapshot,
             mod_compare,
+            mod_suspects,
             mod_take_out,
             mod_put_back,
             set_start_mode,

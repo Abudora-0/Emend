@@ -31,26 +31,33 @@ init 999 python:
 
     def zz_emend_resume_point():
         # A position is (file, version, serial), or just a label name. The
-        # newest one with a file says which part of the story this was.
-        positions = [r.context.current for r in renpy.game.log.log]
-        source = next((p[0] for p in reversed(positions) if isinstance(p, tuple)), None)
+        # files tell which parts of the story the save went through.
+        files = []
+        for rollback in reversed(renpy.game.log.log):
+            position = rollback.context.current
+            if isinstance(position, tuple) and position[0] not in files:
+                files.append(position[0])
         every = list(renpy.game.script.namemap.values())
-        nodes = [n for n in every if n.filename == source]
+        says = [n for n in every if type(n).__name__ in ("Say", "TranslateSay")]
+        nearby = [n for n in says if n.filename in files[:1]]
 
-        # The same dialogue line, if it appears exactly once: in the same file
-        # first, then anywhere, in case the file was renamed.
-        recent = [_last_say_what] + [h.what for h in reversed(_history_list[-20:])]
-        for pool in (nodes, every):
-            says = [n for n in pool if type(n).__name__ in ("Say", "TranslateSay")]
-            for line in recent:
-                found = [n for n in says if line and n.what == line]
+        # The newest dialogue line that appears exactly once: in the same file
+        # first, then anywhere, in case the file was renamed or removed.
+        recent = [_last_say_what] + [h.what for h in reversed(_history_list)]
+        for pool, lines in ((nearby, recent[:20]), (says, recent)):
+            by_line = {}
+            for n in pool:
+                by_line.setdefault(n.what, []).append(n)
+            for line in lines:
+                found = by_line.get(line, []) if line else []
                 if len(found) == 1:
                     return zz_emend_scene_before(found[0], [n for n in every if n.filename == found[0].filename]).name
 
-        # Otherwise restart that script file from its first label.
-        labels = [n for n in nodes if type(n).__name__ == "Label"]
-        if labels:
-            return min(labels, key=lambda n: n.linenumber).name
+        # Otherwise restart the newest script file that is still in the game.
+        for filename in files:
+            labels = [n for n in every if n.filename == filename and type(n).__name__ == "Label"]
+            if labels:
+                return min(labels, key=lambda n: n.linenumber).name
 
         return None
 
@@ -67,7 +74,21 @@ init 999 python:
                     break
         return say
 
-    config.load_failed_label = zz_emend_resume_point
+    def zz_emend_resume():
+        target = zz_emend_resume_point()
+        if target is None:
+            return None
+        renpy.session["zz_emend_target"] = target
+        return "zz_emend_resume_here"
+
+    config.load_failed_label = zz_emend_resume
+
+# Resuming this way skips what a normal load does: variables added since the
+# save get no value and the game's after_load never runs. Do both first.
+label zz_emend_resume_here:
+    $ renpy.execute_default_statement(False)
+    call _after_load
+    $ renpy.jump(renpy.session.pop("zz_emend_target"))
 "#;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +134,8 @@ pub struct Rescue {
     pub issues: Vec<Issue>,
     /// Fixes already in place.
     pub applied: Vec<Fix>,
+    /// The recovery script in place was written by an earlier Emend.
+    pub outdated: bool,
 }
 
 /// Whether the saves in `save_dir` come from the game in `game_dir`. Saves
@@ -140,7 +163,8 @@ pub fn belongs(game_dir: &Path, save_dir: &Path, script: &Script, saves: &[Diagn
 /// What the game folder and the diagnosed saves say is stopping loads.
 pub fn assess(game_dir: &Path, save_dir: &Path, script: &Script, saves: &[Diagnosis]) -> Rescue {
     if !belongs(game_dir, save_dir, script, saves) {
-        return Rescue { matches: false, last_error: None, issues: Vec::new(), applied: applied(game_dir) };
+        let (applied, outdated) = (applied(game_dir), outdated(game_dir));
+        return Rescue { matches: false, last_error: None, issues: Vec::new(), applied, outdated };
     }
     let last_error = last_error(game_dir);
     let mut issues = Vec::new();
@@ -189,7 +213,7 @@ pub fn assess(game_dir: &Path, save_dir: &Path, script: &Script, saves: &[Diagno
         issues.push(Issue::ResumeLost { saves: lost, handler: script.load_handler, added: script.added_handler.clone() });
     }
 
-    Rescue { matches: true, last_error, issues, applied: applied(game_dir) }
+    Rescue { matches: true, last_error, issues, applied: applied(game_dir), outdated: outdated(game_dir) }
 }
 
 /// Puts one fix in place.
@@ -209,7 +233,8 @@ pub fn apply(game_dir: &Path, fix: Fix, rescue: &Rescue) -> Result<()> {
             write_ours(&game.join(NAMES_FILE), &names_script(names))
         }
         Fix::Recovery => {
-            if !rescue.issues.iter().any(|i| matches!(i, Issue::ResumeLost { handler: false, added: None, .. })) {
+            let needed = rescue.issues.iter().any(|i| matches!(i, Issue::ResumeLost { handler: false, added: None, .. }));
+            if !needed && !rescue.outdated {
                 return Err(nothing());
             }
             write_ours(&game.join(RECOVERY_FILE), RECOVERY_SCRIPT)
@@ -242,6 +267,11 @@ pub fn undo(game_dir: &Path, fix: Fix) -> Result<()> {
             Ok(())
         }
     }
+}
+
+fn outdated(game_dir: &Path) -> bool {
+    let path = game_dir.join("game").join(RECOVERY_FILE);
+    is_ours(&path) && fs::read_to_string(&path).is_ok_and(|t| t.replace("\r\n", "\n") != RECOVERY_SCRIPT)
 }
 
 fn applied(game_dir: &Path) -> Vec<Fix> {
@@ -476,7 +506,15 @@ mod tests {
         let r = assess(&root, &inside(&root), &Script::default(), &stuck);
         assert_eq!(r.issues, [Issue::ResumeLost { saves: 1, handler: false, added: None }]);
         apply(&root, Fix::Recovery, &r).unwrap();
-        assert_eq!(assess(&root, &inside(&root), &Script::default(), &stuck).applied, [Fix::Recovery]);
+        let after = assess(&root, &inside(&root), &Script::default(), &stuck);
+        assert!(after.applied == [Fix::Recovery] && !after.outdated);
+
+        // One from an earlier Emend is offered again.
+        fs::write(root.join("game").join(RECOVERY_FILE), format!("{MARKER} old\n")).unwrap();
+        let old = assess(&root, &inside(&root), &Script::default(), &[]);
+        assert!(old.outdated);
+        apply(&root, Fix::Recovery, &old).unwrap();
+        assert!(!assess(&root, &inside(&root), &Script::default(), &stuck).outdated);
         undo(&root, Fix::Recovery).unwrap();
 
         let script = Script { load_handler: true, ..Script::default() };

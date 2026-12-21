@@ -76,6 +76,16 @@
           <li class="none">No game has that name.</li>
         {/each}
       </ul>
+      {#if shown.length}
+        <button
+          class="clear"
+          title="Take these games off the list. No file is deleted."
+          onclick={() => {
+            const listed = [...shown];
+            open = false;
+            app.clearGames(listed);
+          }}>{filter.trim() ? `Clear the ${shown.length} shown` : "Clear all"}</button>
+      {/if}
     </div>
   {/if}
 </div>
@@ -98,5 +108,7 @@
   .pick span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .x { flex: none; width: 26px; height: 26px; margin-right: 4px; border: 0; border-radius: 4px; background: none; color: var(--faint); font-size: 17px; line-height: 1; }
   .x:hover { color: var(--unsure); background: var(--line); }
+  .clear { height: 30px; border: 0; border-top: 1px solid var(--line); border-radius: 0 0 5px 5px; background: none; color: var(--text-soft); font-size: 12.5px; }
+  .clear:hover { color: var(--unsure); background: var(--card); }
   .none { padding: 10px; font-size: 13px; color: var(--muted); }
 </style>

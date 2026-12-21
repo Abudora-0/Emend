@@ -148,11 +148,40 @@ class AppState {
     }
   }
 
+  /** Takes every one of `games` off the list, after asking. Settings brings them back. */
+  async clearGames(games: Game[]) {
+    const n = games.length;
+    if (!n) return;
+    const web = games.some((g) => g.engine === "Web game") ? " Web games have to be opened again." : "";
+    const text = `No game or save file is deleted. You can bring them back with Restore all in Settings.${web}`;
+    const what = n === 1 ? "this game" : `all ${n} games`;
+    if (!(await this.ask(`Take ${what} off the list?`, text, "Clear all", true))) return;
+    try {
+      this.library = await api.setRemoved(games.map((g) => g.save_dir), true);
+      this.notify("ok", `Cleared ${n === 1 ? "1 game" : `${n} games`}. Their files are untouched.`);
+    } catch (e) {
+      this.notify("error", errorText(e));
+    }
+  }
+
   /** Takes a game out of the library. Settings brings it back. */
   async removeGame(g: Game) {
     try {
-      this.library = await api.setRemoved(g.save_dir, true);
+      this.library = await api.setRemoved([g.save_dir], true);
       this.notify("ok", `Removed ${g.name} from the library. Its files are untouched; restore it in Settings.`);
+    } catch (e) {
+      this.notify("error", errorText(e));
+    }
+  }
+
+  async clearFolders() {
+    const n = this.library?.folders.length ?? 0;
+    if (!n) return;
+    const text = `Emend forgets the ${n === 1 ? "folder" : `${n} folders`} you added. No game or save file is deleted, and games Emend finds on its own stay.`;
+    if (!(await this.ask("Clear all added folders?", text, "Clear all", true))) return;
+    try {
+      this.library = await api.clearFolders();
+      this.notify("ok", "Cleared the added folders.");
     } catch (e) {
       this.notify("error", errorText(e));
     }

@@ -141,6 +141,11 @@
     <div class="scanrow">
       <RescanButton busy={app.scanning} onclick={() => app.refreshLibrary()} />
       <span class="count">Scanned {since(app.scannedAt)}</span>
+      {#if shown.length}
+        <button class="link clear" title="Take these games off the list. No file is deleted." onclick={() => app.clearGames([...shown])}>
+          {filter.trim() ? `Clear ${shown.length} shown` : "Clear all"}
+        </button>
+      {/if}
     </div>
     <input class="field find" type="search" placeholder="Search games" aria-label="Search games" bind:value={filter} />
     <div class="list">
@@ -224,6 +229,9 @@
       <div class="welcome">
         <p class="big">No games yet</p>
         <p>Ren'Py saves in %APPDATA%\RenPy show up here by themselves. For other games, add the game folder, or drop it on this window.</p>
+        {#if app.library?.removed.length}
+          <p>You took {plural(app.library.removed.length, "game")} off the list. Settings brings them back.</p>
+        {/if}
         <div class="right">
           <button class="btn primary" onclick={addFolder}>Add folder</button>
           <button class="btn" onclick={openFile}>Open a save file</button>
@@ -318,6 +326,7 @@
   .games-h { display: flex; align-items: baseline; justify-content: space-between; padding: 16px 16px 10px; }
   .count { font-size: 12px; color: var(--muted); }
   .scanrow { display: flex; align-items: center; gap: 10px; padding: 0 16px 10px; }
+  .clear { margin-left: auto; }
   .find { margin: 0 12px 8px; height: 32px; font-family: var(--sans); font-size: 13px; }
   .list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 8px; display: flex; flex-direction: column; gap: 2px; }
   .game { position: relative; flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 10px; border-radius: 6px; border: 0; background: none; text-align: left; }

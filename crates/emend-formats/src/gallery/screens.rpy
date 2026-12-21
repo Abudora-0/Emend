@@ -17,37 +17,42 @@ init 999 python:
     zz_emend_gallery.open_functions()
     config.interact_callbacks.append(zz_emend_gallery.update_bar)
 
-# The buttons wear the game's own button and text styles, so they look like part
-# of its gallery. The frame behind them keeps them readable on any picture.
-style zz_emend_gallery_frame is empty:
-    background "#000000c0"
-    padding (10, 8)
+# The buttons over the game's own gallery.
+style zz_emend_gallery_button is empty:
+    hover_background zz_emend_art.skin(zz_emend_art.HOVER, 9)
+    selected_background zz_emend_art.skin(zz_emend_art.ACCENT, 9)
+    padding (zz_emend_art.px(12), zz_emend_art.px(6))
 
-style zz_emend_gallery_text is text:
-    size int(config.screen_height / 48)
-
-style zz_emend_gallery_button is button:
-    padding (12, 5)
-
-style zz_emend_gallery_button_text is button_text:
-    size int(config.screen_height / 48)
-    selected_color "#ffffff"
-    selected_underline True
+style zz_emend_gallery_button_text is empty:
+    font "DejaVuSans.ttf"
+    size zz_emend_art.px(14)
+    color zz_emend_art.TEXT
+    selected_color zz_emend_art.INK
+    yalign 0.5
 
 screen zz_emend_gallery_bar():
     layer "overlay"
     zorder 2000
-    style_prefix "zz_emend_gallery"
 
     frame:
+        style "default"
+        background zz_emend_art.skin("#1d2027f2", 13)
+        padding (zz_emend_art.px(4), zz_emend_art.px(4))
         align (1.0, 0.0)
         # Below the walkthrough mod's own button.
-        offset (-16, 64)
+        offset (-zz_emend_art.px(14), zz_emend_art.px(64))
         hbox:
-            spacing 6
-            textbutton "Unlock all":
-                action Function(zz_emend_gallery.switch, True)
-                selected bool(persistent.zz_emend_gallery_unlock)
-            textbutton "Lock unseen":
-                action Function(zz_emend_gallery.switch, False)
-                selected not persistent.zz_emend_gallery_unlock
+            spacing zz_emend_art.px(4)
+            use zz_emend_gallery_choice("unlock", "Unlock all", True)
+            use zz_emend_gallery_choice("lock", "Lock unseen", False)
+
+screen zz_emend_gallery_choice(name, words, value):
+    $ on = bool(persistent.zz_emend_gallery_unlock) == value
+    button:
+        style "zz_emend_gallery_button"
+        action Function(zz_emend_gallery.switch, value)
+        selected on
+        hbox:
+            spacing zz_emend_art.px(8)
+            add zz_emend_art.icon(name, 16, zz_emend_art.INK if on else zz_emend_art.TEXT) yalign 0.5
+            text words style "zz_emend_gallery_button_text"

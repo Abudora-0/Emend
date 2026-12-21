@@ -2,6 +2,7 @@
 //! file back and confirm only the approved paths changed.
 
 pub mod folder;
+pub mod suspects;
 
 use emend_formats::{open, verify_roundtrip, FormatError};
 use emend_tree::SetValue;

@@ -39,7 +39,11 @@
       app.notify("error", errorText(e));
     }
   }
-  loadWeb();
+  // Again whenever the list changes, as clearing it forgets web games too.
+  $effect(() => {
+    app.library;
+    loadWeb();
+  });
 
   let gameDir = $state<string | null>(null);
   let picked = $state<Tool>("walkthrough");
