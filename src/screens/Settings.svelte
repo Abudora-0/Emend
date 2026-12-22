@@ -167,7 +167,7 @@
         {#if lib?.removed.length}
           <div class="titlerow">
             <h3>Removed from the library</h3>
-            <button class="btn small" onclick={() => restore(lib.removed.map((g) => g.save_dir))}>Restore all</button>
+            <button class="btn small" onclick={() => restore(lib.removed.flatMap((g) => g.folders))}>Restore all</button>
           </div>
           <p class="hint">Their saves are still on disk. Restore one to see it again.</p>
           <div class="list">
@@ -178,7 +178,7 @@
                   <div class="label">{g.name}</div>
                   <div class="path mono">{g.save_dir}</div>
                 </div>
-                <button class="btn small" aria-label="Restore {g.name}" onclick={() => restore([g.save_dir])}>Restore</button>
+                <button class="btn small" aria-label="Restore {g.name}" onclick={() => restore(g.folders)}>Restore</button>
               </div>
             {/each}
           </div>

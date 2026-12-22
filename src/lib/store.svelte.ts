@@ -159,7 +159,7 @@ class AppState {
     const what = n === 1 ? "this game" : `all ${n} games`;
     if (!(await this.ask(`Take ${what} off the list?`, text, "Clear all", true))) return;
     try {
-      this.library = await api.setRemoved(games.map((g) => g.save_dir), true);
+      this.library = await api.setRemoved(games.flatMap((g) => g.folders), true);
       this.notify("ok", `Cleared ${n === 1 ? "1 game" : `${n} games`}. Their files are untouched.`);
     } catch (e) {
       this.notify("error", errorText(e));
@@ -169,7 +169,7 @@ class AppState {
   /** Takes a game out of the library. Settings brings it back. */
   async removeGame(g: Game) {
     try {
-      this.library = await api.setRemoved([g.save_dir], true);
+      this.library = await api.setRemoved(g.folders, true);
       this.notify("ok", `Removed ${g.name} from the library. Its files are untouched; restore it in Settings.`);
     } catch (e) {
       this.notify("error", errorText(e));

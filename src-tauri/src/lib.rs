@@ -108,6 +108,8 @@ struct AppState {
     scripts: Mutex<HashMap<PathBuf, Arc<Script>>>,
     /// Choice flows read by Trace, by install folder.
     flows: Mutex<HashMap<PathBuf, Arc<Flow>>>,
+    /// The folders of each game that keeps its saves in more than one.
+    copies: Mutex<Vec<Vec<PathBuf>>>,
 }
 
 impl AppState {
@@ -118,6 +120,24 @@ impl AppState {
         if let Ok(text) = serde_json::to_string_pretty(cfg) {
             let _ = emend_safe::atomic_write(&self.config_path, text.as_bytes());
         }
+    }
+
+    /// Lists the games, remembering which folders make up each one.
+    fn scan(&self, cfg: &Config) -> Vec<Game> {
+        let games = emend_library::scan(&cfg.folders, &cfg.game_dirs);
+        *self.copies.lock().unwrap() = games.iter().filter(|g| g.folders.len() > 1).map(|g| g.folders.clone()).collect();
+        games
+    }
+
+    /// Every folder of the game whose saves are in `save_dir`.
+    fn folders_of(&self, save_dir: &Path) -> Vec<PathBuf> {
+        let copies = self.copies.lock().unwrap();
+        let found = copies.iter().find(|folders| folders.iter().any(|f| f == save_dir));
+        found.cloned().unwrap_or_else(|| vec![save_dir.to_path_buf()])
+    }
+
+    fn saves_of(&self, save_dir: &Path) -> Vec<SaveEntry> {
+        emend_library::merged_saves(&self.folders_of(save_dir))
     }
 }
 
@@ -143,7 +163,17 @@ fn mtime(path: &Path) -> u64 {
 fn library_out(state: &AppState) -> LibraryOut {
     let cfg = state.config.lock().unwrap();
     let backups = emend_safe::list_backups(&state.backups);
-    let (removed, games) = emend_library::scan(&cfg.folders).into_iter().partition(|g| cfg.hidden.contains(&g.save_dir));
+    let (removed, games): (Vec<Game>, Vec<Game>) =
+        state.scan(&cfg).into_iter().partition(|g| g.folders.iter().all(|f| cfg.hidden.contains(f)));
+    // A label put on one copy of a save shows on whichever copy is listed.
+    let mut labels = cfg.labels.clone();
+    for g in games.iter().filter(|g| g.folders.len() > 1) {
+        for s in &g.saves {
+            if let Some(label) = g.folders.iter().find_map(|f| cfg.labels.get(&f.join(&s.file_name))) {
+                labels.entry(s.path.clone()).or_insert_with(|| label.clone());
+            }
+        }
+    }
     LibraryOut {
         games,
         removed,
@@ -153,7 +183,7 @@ fn library_out(state: &AppState) -> LibraryOut {
         backup_keep: cfg.backup_keep,
         start_mode: cfg.start_mode.clone(),
         last_save: cfg.last_save.clone(),
-        labels: cfg.labels.clone(),
+        labels,
     }
 }
 
@@ -704,6 +734,11 @@ async fn set_label(state: State<'_, AppState>, path: PathBuf, name: String, note
     {
         let mut cfg = state.config.lock().unwrap();
         let modified = mtime(&path);
+        if let (Some(dir), Some(file)) = (path.parent(), path.file_name()) {
+            for folder in state.folders_of(dir) {
+                cfg.labels.remove(&folder.join(file));
+            }
+        }
         cfg.set_label(path, &name, &note, modified);
         state.save_config(&cfg);
     }
@@ -785,11 +820,14 @@ fn reveal(state: State<'_, AppState>, path: PathBuf) -> CmdResult<()> {
 /// The install folder of the game whose saves are in `save_dir`: the one the
 /// user picked, or the folder around `game/saves`.
 fn game_dir_for(state: &AppState, save_dir: &Path) -> Option<PathBuf> {
-    if let Some(d) = state.config.lock().unwrap().game_dirs.get(save_dir) {
-        return Some(d.clone());
-    }
-    let game = save_dir.parent().filter(|_| save_dir.file_name().is_some_and(|n| n == "saves"))?;
-    game.file_name().filter(|n| *n == "game").and(game.parent()).map(Path::to_path_buf)
+    // The folder asked about first, then the game's others.
+    let mut folders = state.folders_of(save_dir);
+    folders.sort_by_key(|f| f != save_dir);
+    let chosen = {
+        let cfg = state.config.lock().unwrap();
+        folders.iter().find_map(|f| cfg.game_dirs.get(f).cloned())
+    };
+    chosen.or_else(|| folders.iter().filter(|f| f.ends_with("game/saves")).find_map(|f| Some(f.ancestors().nth(2)?.to_path_buf())))
 }
 
 /// The game's script, read once and kept until `rescan`.
@@ -841,12 +879,12 @@ struct FixScan {
     ai_repair: bool,
 }
 
-/// Every Ren'Py save in `save_dir` as the screen lists it, and the diagnoses
-/// the game-wide fixes are decided from.
-fn check_saves(save_dir: &Path, script: &Script) -> (Vec<FixSave>, Vec<Diagnosis>) {
+/// Every Ren'Py save of a game as the screen lists it, and the diagnoses the
+/// game-wide fixes are decided from.
+fn check_saves(listed: Vec<SaveEntry>, script: &Script) -> (Vec<FixSave>, Vec<Diagnosis>) {
     let mut saves = Vec::new();
     let mut diagnoses = Vec::new();
-    for s in emend_library::saves_in(save_dir).into_iter().filter(|s| s.file_name.ends_with(".save")) {
+    for s in listed.into_iter().filter(|s| s.file_name.ends_with(".save")) {
         let mut save = FixSave { path: s.path, file_name: s.file_name, slot: s.slot, version: None, findings: Vec::new(), error: None };
         match fs::read(&save.path).map_err(err).and_then(|b| diagnose(&b, script).map_err(err)) {
             Ok(d) => {
@@ -871,7 +909,7 @@ async fn rescue_set(state: State<'_, AppState>, save_dir: PathBuf, fix: Fix, on:
     }
     if on {
         let script = script_for(&state, &game_dir, true).await?;
-        let (_, diagnoses) = check_saves(&save_dir, &script);
+        let (_, diagnoses) = check_saves(state.saves_of(&save_dir), &script);
         let rescue = assess(&game_dir, &save_dir, &script, &diagnoses);
         if !rescue.matches {
             return Err("these saves do not look like they come from the game in that folder".into());
@@ -903,13 +941,17 @@ async fn fix_scan(state: State<'_, AppState>, save_dir: PathBuf, rescan: bool) -
         });
     };
     let script = script_for(&state, &game_dir, rescan).await?;
-    let (mut saves, diagnoses) = check_saves(&save_dir, &script);
+    let (mut saves, diagnoses) = check_saves(state.saves_of(&save_dir), &script);
     let rescue = assess(&game_dir, &save_dir, &script, &diagnoses);
     if !rescue.matches {
         // Compared with another game's script, a finding means nothing.
         saves.iter_mut().for_each(|s| s.findings.clear());
     }
-    let chosen = state.config.lock().unwrap().game_dirs.contains_key(&save_dir);
+    let folders = state.folders_of(&save_dir);
+    let chosen = {
+        let cfg = state.config.lock().unwrap();
+        folders.iter().any(|f| cfg.game_dirs.contains_key(f))
+    };
     Ok(FixScan {
         chosen,
         rescue: Some(rescue),
@@ -961,8 +1003,8 @@ fn last_error(game_dir: &Path) -> String {
     text
 }
 
-fn newest_save(save_dir: &Path) -> CmdResult<Box<dyn SaveDoc>> {
-    let newest = emend_library::saves_in(save_dir)
+fn newest_save(saves: Vec<SaveEntry>) -> CmdResult<Box<dyn SaveDoc>> {
+    let newest = saves
         .into_iter()
         .filter(|s| s.file_name.ends_with(".save"))
         .max_by_key(|s| s.modified)
@@ -986,7 +1028,7 @@ async fn ai_prepare(state: State<'_, AppState>, save_dir: PathBuf, error: Option
     let mut request = String::new();
     if !error.trim().is_empty() {
         let script = script_for(&state, &game_dir, false).await?;
-        let doc = newest_save(&save_dir)?;
+        let doc = newest_save(state.saves_of(&save_dir))?;
         request = renpy_repair::context(&error, doc.tree(), &script.sources);
     }
     Ok(AiDraft { error, request, instructions: renpy_repair::INSTRUCTIONS })
@@ -1009,7 +1051,7 @@ struct AiAnswer {
 async fn ai_ask(state: State<'_, AppState>, save_dir: PathBuf, request: String) -> CmdResult<AiAnswer> {
     let settings = ai::Settings::load(&ai_path(&state));
     let (provider, advice) = tauri::async_runtime::spawn_blocking(move || settings.ask(&request)).await.map_err(err)??;
-    renpy_repair::check_names(&advice.steps, newest_save(&save_dir)?.tree()).map_err(err)?;
+    renpy_repair::check_names(&advice.steps, newest_save(state.saves_of(&save_dir))?.tree()).map_err(err)?;
     let steps = advice.steps.into_iter().map(|step| AiStep { text: step.describe(), step }).collect();
     Ok(AiAnswer { provider, explanation: advice.explanation, steps })
 }
@@ -1270,7 +1312,7 @@ async fn set_game_dir(state: State<'_, AppState>, save_dir: PathBuf, dir: PathBu
     if script.is_empty() {
         return Err("Emend could not read a game script in that folder".into());
     }
-    let (_, diagnoses) = check_saves(&save_dir, &script);
+    let (_, diagnoses) = check_saves(state.saves_of(&save_dir), &script);
     if !belongs(&root, &save_dir, &script, &diagnoses) {
         return Err("These saves do not look like they come from that game, so the folder was not set. \
                     To look at that game instead, use \"Open a game folder\"."
@@ -1479,10 +1521,11 @@ fn gallery_records(g: &renpy_gallery::Galleries, persistent: Option<&Path>) -> V
 async fn gallery(state: State<'_, AppState>, save_dir: PathBuf, session: Option<u32>, rescan: bool) -> CmdResult<GalleryOut> {
     let Some(game_dir) = game_dir_for(&state, &save_dir) else { return Ok(GalleryOut::default()) };
     let script = script_for(&state, &game_dir, rescan).await?;
+    let folders = state.folders_of(&save_dir);
     // The open document's values, and whether it is the persistent file.
     let open = session.and_then(|id| {
         let sessions = state.sessions.lock().unwrap();
-        let s = sessions.get(&id).filter(|s| s.path.parent() == Some(&save_dir))?;
+        let s = sessions.get(&id).filter(|s| folders.iter().any(|f| s.path.parent() == Some(f)))?;
         Some((s.doc.info().format == "renpy-persistent", save_values(s.doc.as_ref())))
     });
     let (persistent_open, values) = open.map_or((None, SaveValues::new()), |(p, v)| (Some(p), v));
@@ -1506,7 +1549,7 @@ async fn gallery(state: State<'_, AppState>, save_dir: PathBuf, session: Option<
             atoms: parse_lock(cond).iter().map(check).collect(),
         })
         .collect();
-    let persistent = Some(save_dir.join("persistent")).filter(|p| p.is_file());
+    let persistent = state.saves_of(&save_dir).into_iter().find(|s| s.file_name == "persistent").map(|s| s.path);
     Ok(GalleryOut {
         records: gallery_records(g, persistent.as_deref()),
         installed: renpy_gallery::installed(&game_dir),
@@ -1758,8 +1801,9 @@ async fn mod_put_back(state: State<'_, AppState>, root: PathBuf, id: String) -> 
 /// Forgets the folder picked for these saves.
 #[tauri::command]
 fn reset_game_dir(state: State<'_, AppState>, save_dir: PathBuf) {
+    let folders = state.folders_of(&save_dir);
     let mut cfg = state.config.lock().unwrap();
-    cfg.game_dirs.remove(&save_dir);
+    cfg.game_dirs.retain(|dir, _| !folders.contains(dir));
     state.save_config(&cfg);
 }
 
@@ -1798,23 +1842,25 @@ async fn open_game(state: State<'_, AppState>, dir: PathBuf) -> CmdResult<PathBu
         }
     };
     state.save_config(&cfg);
-    emend_library::scan(&cfg.folders)
+    state
+        .scan(&cfg)
         .into_iter()
-        .find(|g| g.save_dir == save_dir)
+        .find(|g| g.folders.contains(&save_dir))
         .map(|g| g.save_dir)
         .ok_or_else(|| "that game's saves could not be listed".into())
 }
 
-/// A slot name next to `file` that no save uses yet, on the first page with
-/// room, so the game's load screen shows it.
-fn free_slot(file: &Path) -> Option<PathBuf> {
+/// A slot name next to `file` that no save uses yet, in any of the game's
+/// folders, on the first page with room, so the game's load screen shows it.
+fn free_slot(file: &Path, folders: &[PathBuf]) -> Option<PathBuf> {
     let dir = file.parent()?;
     let name = file.file_name()?.to_string_lossy().into_owned();
     let suffix = name.rfind("-LT").map_or(".save", |i| &name[i..]);
     (1..=99)
         .flat_map(|page| (1..=6).map(move |slot| (page, slot)))
-        .map(|(page, slot)| dir.join(format!("{page}-{slot}{suffix}")))
-        .find(|p| !p.exists())
+        .map(|(page, slot)| format!("{page}-{slot}{suffix}"))
+        .find(|name| !dir.join(name).exists() && !folders.iter().any(|f| f.join(name).exists()))
+        .map(|name| dir.join(name))
 }
 
 #[derive(Serialize)]
@@ -1826,7 +1872,7 @@ struct FixWritten {
 /// Writes a repaired copy of a Ren'Py save into a free slot. The original is
 /// never touched, and the copy is read back before it is reported.
 #[tauri::command]
-async fn fix_write(path: PathBuf, renames: Vec<(String, String)>) -> CmdResult<FixWritten> {
+async fn fix_write(state: State<'_, AppState>, path: PathBuf, renames: Vec<(String, String)>) -> CmdResult<FixWritten> {
     if renames.is_empty() {
         return Err("nothing to repair".into());
     }
@@ -1837,7 +1883,8 @@ async fn fix_write(path: PathBuf, renames: Vec<(String, String)>) -> CmdResult<F
         doc.rename_class(from.trim_start_matches("store."), to.trim_start_matches("store.")).map_err(err)?;
     }
     let out = doc.to_bytes().map_err(err)?;
-    let target = free_slot(&path).ok_or("no free save slot left in this folder")?;
+    let folders = path.parent().map(|dir| state.folders_of(dir)).unwrap_or_default();
+    let target = free_slot(&path, &folders).ok_or("no free save slot left in this folder")?;
     emend_safe::atomic_write(&target, &out).map_err(err)?;
     let check = fs::read(&target).map_err(err).and_then(|b| open(&target, &b).map_err(err));
     match check {
@@ -1860,7 +1907,7 @@ fn launch_path() -> Option<PathBuf> {
 #[tauri::command]
 fn sibling_saves(state: State<'_, AppState>, session: u32) -> Vec<SaveEntry> {
     let sessions = state.sessions.lock().unwrap();
-    sessions.get(&session).map(|s| emend_library::saves_in(&s.game.save_dir)).unwrap_or_default()
+    sessions.get(&session).map(|s| state.saves_of(&s.game.save_dir)).unwrap_or_default()
 }
 
 pub fn run() {
@@ -1892,6 +1939,7 @@ pub fn run() {
                 backups: data.join("backups"),
                 profiles,
                 scripts: Mutex::new(HashMap::new()),
+                copies: Mutex::default(),
                 flows: Mutex::new(HashMap::new()),
             });
             Ok(())
@@ -2019,8 +2067,14 @@ mod tests {
         for n in ["1-1-LT1.save", "1-2-LT1.save"] {
             fs::write(dir.join(n), b"x").unwrap();
         }
-        let next = free_slot(&dir.join("auto-3-LT1.save")).unwrap();
+        let next = free_slot(&dir.join("auto-3-LT1.save"), &[]).unwrap();
         assert_eq!(next.file_name().unwrap(), "1-3-LT1.save");
+        // A slot the game's other folder uses is taken too.
+        let other = dir.join("other");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join("1-3-LT1.save"), b"x").unwrap();
+        let next = free_slot(&dir.join("auto-3-LT1.save"), std::slice::from_ref(&other)).unwrap();
+        assert_eq!(next, dir.join("1-4-LT1.save"));
         fs::remove_dir_all(&dir).unwrap();
     }
 

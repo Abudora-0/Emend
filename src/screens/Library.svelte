@@ -51,7 +51,7 @@
     if (typeof dir !== "string") return;
     try {
       app.library = await api.addFolder(dir);
-      const added = app.library.games.find((g) => g.save_dir.startsWith(dir));
+      const added = app.library.games.find((g) => g.folders.some((f) => f.startsWith(dir)));
       if (added) chosen = added.save_dir;
       else app.notify("error", "No saves were found in that folder.");
     } catch (e) {
@@ -184,8 +184,10 @@
         <EngineLogo engine={game.engine} name={game.name} size={52} />
         <div class="title">
           <span class="big" title={game.name}>{game.name}</span>
-          <span class="about">{game.engine}, {plural(game.saves.length, "save")}, {ago(game.last_played)}</span>
-          <span class="path" title={game.save_dir}>{game.save_dir}</span>
+          <span class="about">
+            {game.engine}, {plural(game.saves.length, "save")}, {ago(game.last_played)}{game.folders.length > 1 ? `, saves kept in ${game.folders.length} folders` : ""}
+          </span>
+          <span class="path" title={game.folders.join("\n")}>{game.save_dir}</span>
         </div>
         {#if newest}
           <button class="btn small primary" title="The game version, scene and last lines of your newest save" onclick={() => (recapOf = newest.path)}>Where was I?</button>

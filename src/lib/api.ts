@@ -5,7 +5,7 @@ export type Lens = "Money" | "Hearts" | "RouteFlag" | "Progress" | "Stats" | "It
 export type Layer = "Profile" | "GameNames" | "NameTokens" | "ValueShape" | "Grouping";
 
 export interface SaveEntry { path: string; file_name: string; slot: string; modified: number; size: number }
-export interface Game { name: string; engine: string; save_dir: string; game_dir: string | null; saves: SaveEntry[]; last_played: number }
+export interface Game { name: string; engine: string; save_dir: string; folders: string[]; game_dir: string | null; saves: SaveEntry[]; last_played: number }
 /** `engine` is "" for a web game, else the engine Emend cannot add to. */
 export interface WebGame { dir: string; name: string; engine: string; notes: boolean; installed: boolean }
 export interface Label { name: string; note: string; modified: number }

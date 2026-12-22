@@ -4,6 +4,8 @@
 pub mod unity;
 
 use serde::Serialize;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -22,6 +24,8 @@ pub struct Game {
     pub name: String,
     pub engine: String,
     pub save_dir: PathBuf,
+    /// Every folder that holds this game's saves, Ren'Py's shared one first.
+    pub folders: Vec<PathBuf>,
     /// The game install folder, when the saves sit inside it.
     pub game_dir: Option<PathBuf>,
     pub saves: Vec<SaveEntry>,
@@ -199,7 +203,23 @@ pub fn saves_in(dir: &Path) -> Vec<SaveEntry> {
             Some(SaveEntry { slot: slot_name(&file_name), modified: modified(&meta), size: meta.len(), file_name, path })
         })
         .collect();
-    out.sort_by_key(|s| std::cmp::Reverse(s.modified));
+    out.sort_by_key(|s| Reverse(s.modified));
+    out
+}
+
+/// The saves across a game's folders, one per file name. Ren'Py writes a save
+/// to all of them and loads the newest copy, so that one is listed. Persistent
+/// data is taken from the first folder, which the engine reads first.
+pub fn merged_saves(folders: &[PathBuf]) -> Vec<SaveEntry> {
+    let mut by_name: BTreeMap<String, SaveEntry> = BTreeMap::new();
+    for save in folders.iter().flat_map(|f| saves_in(f)) {
+        let listed = by_name.get(&save.file_name);
+        if listed.is_none_or(|l| save.file_name != "persistent" && save.modified > l.modified) {
+            by_name.insert(save.file_name.clone(), save);
+        }
+    }
+    let mut out: Vec<SaveEntry> = by_name.into_values().collect();
+    out.sort_by_key(|s| Reverse(s.modified));
     out
 }
 
@@ -209,7 +229,8 @@ fn game(name: String, engine: &str, save_dir: PathBuf, game_dir: Option<PathBuf>
         return None;
     }
     let last_played = saves.iter().map(|s| s.modified).max().unwrap_or(0);
-    Some(Game { name, engine: engine.into(), save_dir, game_dir, saves, last_played })
+    let folders = vec![save_dir.clone()];
+    Some(Game { name, engine: engine.into(), save_dir, folders, game_dir, saves, last_played })
 }
 
 fn rpg_title(game_dir: &Path) -> Option<String> {
@@ -313,7 +334,45 @@ pub fn renpy_appdata() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("RenPy")).filter(|p| p.is_dir())
 }
 
-pub fn scan(folders: &[PathBuf]) -> Vec<Game> {
+/// Whether two entries hold copies of the same save, byte for byte.
+fn same_saves(a: &Game, b: &Game) -> bool {
+    a.saves.iter().any(|x| {
+        b.saves.iter().any(|y| {
+            x.file_name == y.file_name
+                && x.size == y.size
+                && fs::read(&x.path).is_ok_and(|bytes| fs::read(&y.path).is_ok_and(|other| other == bytes))
+        })
+    })
+}
+
+/// Makes one entry of a game whose saves are both in Ren'Py's shared folder and
+/// in its own `game/saves`. `installs` is where the player said games are.
+fn merge_copies(games: Vec<Game>, shared: &Path, installs: &HashMap<PathBuf, PathBuf>) -> Vec<Game> {
+    let (mut out, rest): (Vec<Game>, Vec<Game>) = games.into_iter().partition(|g| g.save_dir.starts_with(shared));
+    let (mut locals, others): (Vec<Game>, Vec<Game>) = rest.into_iter().partition(|g| g.save_dir.ends_with("game/saves"));
+    locals.sort_by_key(|g| Reverse(g.last_played));
+    for game in &mut out {
+        let linked = installs.get(&game.save_dir);
+        let root = |g: &Game| g.save_dir.ancestors().nth(2).map(Path::to_path_buf);
+        let (copies, left): (Vec<Game>, Vec<Game>) =
+            locals.into_iter().partition(|l| linked.is_some_and(|d| root(l).as_ref() == Some(d)) || same_saves(game, l));
+        locals = left;
+        let Some(newest) = copies.first() else { continue };
+        // A folder the player linked keeps its place, as the link is kept under it.
+        game.game_dir = linked.cloned().or_else(|| root(newest));
+        if linked.is_none() {
+            game.save_dir = newest.save_dir.clone();
+        }
+        game.folders.extend(copies.iter().map(|c| c.save_dir.clone()));
+        game.saves = merged_saves(&game.folders);
+        game.last_played = game.saves.iter().map(|s| s.modified).max().unwrap_or(0);
+    }
+    out.extend(locals);
+    out.extend(others);
+    out
+}
+
+pub fn scan(folders: &[PathBuf], installs: &HashMap<PathBuf, PathBuf>) -> Vec<Game> {
     let mut out = Vec::new();
     if let Some(renpy) = renpy_appdata() {
         for e in fs::read_dir(renpy).into_iter().flatten().flatten() {
@@ -329,8 +388,12 @@ pub fn scan(folders: &[PathBuf]) -> Vec<Game> {
     for f in folders {
         scan_folder(f, 5, &mut out);
     }
-    out.sort_by_key(|g| std::cmp::Reverse(g.last_played));
+    out.sort_by_key(|g| Reverse(g.last_played));
     out.dedup_by(|a, b| a.save_dir == b.save_dir);
+    if let Some(renpy) = renpy_appdata() {
+        out = merge_copies(out, &renpy, installs);
+        out.sort_by_key(|g| Reverse(g.last_played));
+    }
     out
 }
 
@@ -389,6 +452,53 @@ mod tests {
         assert_eq!(pretty_game_name("Game-v2"), "Game-v2");
         assert_eq!(pretty_game_name("ACollegeofThirst-1705683006"), "A Collegeof Thirst");
         assert_eq!(pretty_game_name("LogoutDeniedVN-1773600296"), "Logout Denied VN");
+    }
+
+    #[test]
+    fn a_game_with_two_save_folders_is_listed_once() {
+        let root = std::env::temp_dir().join(format!("emend-merge-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let shared = root.join("RenPy");
+        let write = |path: &str, text: &str, at: u64| {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(&path, text).unwrap();
+            let time = UNIX_EPOCH + std::time::Duration::from_secs(at);
+            fs::File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
+        };
+        write("RenPy/Lantern-1/1-1-LT1.save", "one", 100);
+        write("RenPy/Lantern-1/1-2-LT1.save", "old", 100);
+        write("RenPy/Lantern-1/persistent", "shared", 100);
+        write("app/game/saves/1-1-LT1.save", "one", 100);
+        write("app/game/saves/1-2-LT1.save", "newer", 200);
+        write("app/game/saves/persistent", "local", 200);
+        // Same slot names, different game.
+        write("other/game/saves/1-1-LT1.save", "two", 100);
+
+        let entries = || {
+            let mut found = Vec::new();
+            for dir in [shared.join("Lantern-1"), root.join("app"), root.join("other")] {
+                scan_folder(&dir, 0, &mut found);
+            }
+            found
+        };
+        let games = merge_copies(entries(), &shared, &HashMap::new());
+        assert_eq!(games.len(), 2);
+        let game = &games[0];
+        assert_eq!(game.name, "Lantern");
+        assert_eq!(game.save_dir, root.join("app").join("game/saves"));
+        assert_eq!(game.game_dir, Some(root.join("app")));
+        assert_eq!((game.folders.len(), game.saves.len(), game.last_played), (2, 3, 200));
+        let text = |name: &str| fs::read_to_string(&game.saves.iter().find(|s| s.file_name == name).unwrap().path).unwrap();
+        assert_eq!((text("1-2-LT1.save"), text("persistent")), ("newer".into(), "shared".into()));
+
+        // Told where the game is, the entry keeps the folder the link is under.
+        let installs = HashMap::from([(shared.join("Lantern-1"), root.join("other"))]);
+        let games = merge_copies(entries(), &shared, &installs);
+        assert_eq!(games[0].save_dir, shared.join("Lantern-1"));
+        assert_eq!(games[0].game_dir, Some(root.join("other")));
+        assert_eq!(games[0].folders.len(), 3);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

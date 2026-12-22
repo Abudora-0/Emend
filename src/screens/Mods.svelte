@@ -28,7 +28,7 @@
   // Web games are listed beside the library's, keyed by their install folder.
   const games = $derived<Game[]>([
     ...(app.library?.games ?? []).filter((g) => g.saves.length),
-    ...web.map((w) => ({ name: w.name, engine: "Web game", save_dir: w.dir, game_dir: w.dir, saves: [], last_played: 0 })),
+    ...web.map((w) => ({ name: w.name, engine: "Web game", save_dir: w.dir, folders: [w.dir], game_dir: w.dir, saves: [], last_played: 0 })),
   ]);
   const webGame = $derived(web.find((w) => w.dir === gameDir));
 
