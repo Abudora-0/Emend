@@ -40,6 +40,10 @@ Emend ouvre les sauvegardes Ren'Py, RPG Maker MV/MZ, Unity et JSON, liste toutes
 
 ## Comment ça marche
 
+<p align="center">
+  <img src="../../docs/how-it-works.svg" alt="Emend: Comment ça marche">
+</p>
+
 1. Vous ouvrez une sauvegarde et changez des valeurs. Le fichier n'est pas encore touché.
 2. À la confirmation, Emend crée un point de restauration et ne change que ces valeurs.
 3. Il relit ensuite le fichier. Si autre chose a changé, l'original est remis en place.

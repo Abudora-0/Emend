@@ -51,6 +51,10 @@ The installer is not code signed yet, so SmartScreen may say "Windows protected 
 
 ## How it works
 
+<p align="center">
+  <img src="docs/how-it-works.svg" alt="Emend reads a save, lets you edit and review values, keeps a restore point, replaces only the changed bytes, and reads the file back to check.">
+</p>
+
 You open a save, either from the library of games Emend finds on disk or by dropping a file on the window. Emend parses it into one variable tree, shows it in the editor, and stages whatever you change. Nothing touches the file until you review the changes and confirm.
 
 The library marks each game with its engine. A game you no longer want listed can be taken out with **Remove from library**: no file is deleted, and Settings brings it back.

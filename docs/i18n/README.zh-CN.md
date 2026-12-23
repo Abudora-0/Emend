@@ -40,6 +40,10 @@ Emend 能打开 Ren'Py、RPG Maker MV/MZ、Unity 和 JSON 存档，列出所有�
 
 ## 工作原理
 
+<p align="center">
+  <img src="../../docs/how-it-works.svg" alt="Emend: 工作原理">
+</p>
+
 1. 你打开存档并修改数值，此时文件还没有改动。
 2. 确认后，Emend 创建还原点，只修改这些数值。
 3. 然后重新读取文件。如果有其他内容变了，就恢复原文件。

@@ -40,6 +40,10 @@ Emend abre saves de Ren'Py, RPG Maker MV/MZ, Unity e JSON, lista todas as variá
 
 ## Como funciona
 
+<p align="center">
+  <img src="../../docs/how-it-works.svg" alt="Emend: Como funciona">
+</p>
+
 1. Você abre um save e altera valores. O arquivo ainda não é tocado.
 2. Ao confirmar, o Emend cria um ponto de restauração e muda só esses valores.
 3. Depois ele lê o arquivo de novo. Se algo mais mudou, o original volta.

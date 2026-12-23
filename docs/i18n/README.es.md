@@ -40,6 +40,10 @@ Emend abre partidas de Ren'Py, RPG Maker MV/MZ, Unity y JSON, muestra todas sus 
 
 ## Cómo funciona
 
+<p align="center">
+  <img src="../../docs/how-it-works.svg" alt="Emend: Cómo funciona">
+</p>
+
 1. Abres una partida y cambias valores. El archivo aún no se toca.
 2. Al confirmar, Emend crea un punto de restauración y cambia solo esos valores.
 3. Después vuelve a leer el archivo. Si cambió algo más, recupera el original.
