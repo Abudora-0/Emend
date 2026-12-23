@@ -19,8 +19,20 @@
 
 <p align="center">
   <a href="https://emend-theta.vercel.app">Website</a> ·
-  <a href="https://github.com/Abudora-0/Emend/releases/latest">Download</a> ·
+  <a href="https://emend-theta.vercel.app/download">Download for Windows</a> ·
+  <a href="https://emend-theta.vercel.app/docs">Docs</a> ·
   <a href="https://github.com/Abudora-0/Emend/issues">Report a bug</a>
+</p>
+
+<p align="center">
+  <b>English</b> |
+  <a href="docs/i18n/README.ur.md">اردو</a> |
+  <a href="docs/i18n/README.hi.md">हिन्दी</a> |
+  <a href="docs/i18n/README.es.md">Español</a> |
+  <a href="docs/i18n/README.zh-CN.md">简体中文</a> |
+  <a href="docs/i18n/README.ar.md">العربية</a> |
+  <a href="docs/i18n/README.fr.md">Français</a> |
+  <a href="docs/i18n/README.pt-BR.md">Português</a>
 </p>
 
 <p align="center">
@@ -31,13 +43,11 @@ Emend opens a Ren'Py, RPG Maker MV/MZ, Unity or plain JSON save, lists every var
 
 The name comes from proofreading. To emend a text is to strike out what is wrong and write in the fix, which is also why the M in the logo is crossed out.
 
-Website: <https://emend-theta.vercel.app>
-
 ## Download
 
-Grab the installer from the [latest release](https://github.com/Abudora-0/Emend/releases/latest). It targets Windows 10 and 11 (64-bit), installs for the current user without admin rights, and downloads the WebView2 runtime if your machine lacks it.
+[Download the installer](https://emend-theta.vercel.app/download). It targets Windows 10 and 11 (64-bit), installs for the current user without admin rights, and downloads the WebView2 runtime if your machine lacks it.
 
-The installer is not code signed yet, so SmartScreen may say "Windows protected your PC". Choose More info, then Run anyway. Every release lists a SHA-256 checksum, and building from source is covered [below](#build-from-source).
+The installer is not code signed yet, so SmartScreen may say "Windows protected your PC". Choose More info, then Run anyway. Every [release](https://github.com/Abudora-0/Emend/releases/latest) lists a SHA-256 checksum, and building from source is covered [below](#build-from-source).
 
 ## How it works
 
@@ -219,6 +229,10 @@ site                    landing page, deployed to Vercel
 - No em dashes anywhere in project files: code, comments, docs, UI text.
 - Commit history has no AI authors or co-authors and no tool attribution.
 - Offline unless the user turns on Ask AI. Parsers never execute code found in a save.
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to send one, and the [code of conduct](CODE_OF_CONDUCT.md) applies to everyone taking part. Please report security problems the way [SECURITY.md](SECURITY.md) describes.
 
 ## License
 
