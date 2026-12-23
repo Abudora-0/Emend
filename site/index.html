@@ -21,7 +21,7 @@
 <body>
 
 <header class="nav">
-  <a class="mark" href="#top" aria-label="Emend">
+  <a class="mark" href="/" aria-label="Emend">
     <span>EM</span><span class="struck"><span>M</span><i></i></span><span>END</span>
   </a>
   <nav aria-label="Sections">
@@ -30,9 +30,10 @@
     <a href="#walkthrough">Walkthrough</a>
     <a href="#safety">Safety</a>
     <a href="#formats">Formats</a>
+    <a class="keep" href="/docs">Docs</a>
     <a href="https://github.com/Abudora-0/Emend" rel="noopener">GitHub</a>
   </nav>
-  <a class="btn btn-bone" href="#download" data-release-link>Download</a>
+  <a class="btn btn-bone" href="/download">Download</a>
 </header>
 
 <main id="top">
@@ -44,11 +45,11 @@
     <h1>Strike the <span class="x">wrong<i></i></span> number. Write the <em>right</em> one.</h1>
     <p class="lede">Open a Ren'Py, RPG Maker, Unity or JSON save, see every variable, change what you want. Emend backs the file up, splices in only the bytes you touched, and reads it back before it calls the job done.</p>
     <div class="cta">
-      <a class="btn btn-bone big" href="https://github.com/Abudora-0/Emend/releases/latest" data-release-link>
+      <a class="btn btn-bone big" href="/download">
         <span>Download for Windows</span>
-        <small data-release-meta>x64 installer</small>
+        <small data-release-meta>v0.7.2 / 1.9 MB</small>
       </a>
-      <a class="btn btn-ghost big" href="https://github.com/Abudora-0/Emend" rel="noopener"><span>Source on GitHub</span></a>
+      <a class="btn btn-ghost big" href="/docs"><span>Read the docs</span></a>
     </div>
     <ul class="promises" aria-label="Guarantees">
       <li>Offline unless you ask</li>
@@ -307,7 +308,7 @@
         <h3>v0.7.2 <span class="tag">latest</span></h3>
         <p>A Ren'Py game with two save folders is now one entry in the library.</p>
       </div>
-      <a class="btn btn-bone" href="https://github.com/Abudora-0/Emend/releases/latest">Open on GitHub</a>
+      <a class="btn btn-bone" href="/download">Download <small>1.9 MB</small></a>
     </article>
   </div>
 
@@ -326,8 +327,8 @@ npm run tauri build</pre>
     <div class="foot-cta">
       <p>Got a number to <span class="x">fix<i></i></span> <em>emend</em>?</p>
       <div>
-        <a class="btn btn-bone big" href="https://github.com/Abudora-0/Emend/releases/latest" data-release-link><span>Download for Windows</span></a>
-        <p class="foot-ver"><span data-release-version>Latest release</span> · free and open source</p>
+        <a class="btn btn-bone big" href="/download"><span>Download for Windows</span></a>
+        <p class="foot-ver"><span data-release-version>v0.7.2</span>, free and open source</p>
       </div>
     </div>
 
@@ -344,12 +345,17 @@ npm run tauri build</pre>
         <a href="#safety">Safety</a>
         <a href="#formats">Formats</a>
       </nav>
+      <nav aria-label="Help">
+        <p>Help</p>
+        <a href="/docs">Docs</a>
+        <a href="/docs#change-a-value">Change a value</a>
+        <a href="/docs#fix-a-save-that-will-not-load">Fix a save</a>
+        <a href="/docs#troubleshooting">Troubleshooting</a>
+      </nav>
       <nav aria-label="Project">
         <p>Project</p>
         <a href="https://github.com/Abudora-0/Emend" rel="noopener">Source</a>
-        <a href="https://github.com/Abudora-0/Emend/releases" rel="noopener">Releases</a>
         <a href="https://github.com/Abudora-0/Emend/issues" rel="noopener">Report a bug</a>
-        <a href="https://github.com/Abudora-0/Emend/blob/main/README.md" rel="noopener">Docs</a>
         <a href="https://github.com/Abudora-0/Emend/blob/main/LICENSE" rel="noopener">MIT license</a>
       </nav>
     </div>

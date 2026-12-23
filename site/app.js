@@ -57,7 +57,6 @@ const REPO = "Abudora-0/Emend";
 /* Releases: read them from GitHub, keep the static card if that fails. */
 (() => {
   const box = document.getElementById("releases");
-  const links = document.querySelectorAll("[data-release-link]");
   const meta = document.querySelector("[data-release-meta]");
   const size = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.round(n / 1024) + " KB");
   const day = (iso) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -72,7 +71,6 @@ const REPO = "Abudora-0/Emend";
       const latest = releases.find((r) => !r.prerelease) ?? releases[0];
       const installer = latest.assets.find(isInstaller);
       if (installer) {
-        links.forEach((a) => (a.href = installer.browser_download_url));
         if (meta) meta.textContent = `${latest.tag_name} / ${size(installer.size)}`;
         const version = document.querySelector("[data-release-version]");
         if (version) version.textContent = latest.tag_name;
@@ -116,13 +114,6 @@ const REPO = "Abudora-0/Emend";
             a.append(sm);
             actions.append(a);
           }
-          const notes = document.createElement("a");
-          notes.className = "btn";
-          notes.href = r.html_url;
-          notes.rel = "noopener";
-          notes.textContent = "Release notes";
-          actions.append(notes);
-
           el.append(main, actions);
           return el;
         }),

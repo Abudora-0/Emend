@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Emend docs</title>
+  <meta name="description" content="How to use Emend: change a value in a save, find values with Dowse, fix broken saves and add a walkthrough." />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="/fonts/unbounded-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/fonts/onest-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/docs.css" />
+</head>
+<body class="docs-page">
+<header class="nav">
+  <a class="mark" href="/" aria-label="Emend">
+    <span>EM</span><span class="struck"><span>M</span><i></i></span><span>END</span>
+  </a>
+  <nav aria-label="Sections">
+    <a href="/#how">How it works</a>
+    <a href="/#dowse">Dowse</a>
+    <a href="/#walkthrough">Walkthrough</a>
+    <a href="/#safety">Safety</a>
+    <a href="/#formats">Formats</a>
+    <a class="keep" href="/docs" aria-current="page">Docs</a>
+    <a href="https://github.com/Abudora-0/Emend" rel="noopener">GitHub</a>
+  </nav>
+  <a class="btn btn-bone" href="/download">Download</a>
+</header>
+
+<main class="docs">
+  <nav class="docs-toc" aria-label="On this page">
+    <ul>
+      <li><a href="#install">Install</a></li>
+      <li><a href="#change-a-value">Change a value</a></li>
+      <li><a href="#find-the-right-value">Find the right value</a></li>
+      <li><a href="#fix-a-save-that-will-not-load">Fix a save that will not load</a></li>
+      <li><a href="#play-with-a-walkthrough">Play with a walkthrough</a></li>
+      <li><a href="#gallery">Gallery</a></li>
+      <li><a href="#come-back-to-an-old-game">Come back to an old game</a></li>
+      <li><a href="#remove-a-mod">Remove a mod</a></li>
+      <li><a href="#supported-saves">Supported saves</a></li>
+      <li><a href="#privacy">Privacy</a></li>
+      <li><a href="#troubleshooting">Troubleshooting</a></li>
+    </ul>
+  </nav>
+  <article class="docs-body">
+    <h1>Emend docs</h1>
+    <div class="docs-lead"><p>Emend opens a game's save file, shows the values in it, and lets you change them safely. This page starts with a simple edit and then covers the tools for finding values, fixing broken saves and adding a walkthrough to a game.</p>
+</div>
+<section id="install">
+<h2>Install</h2>
+<ol>
+<li><a href="/download">Download the installer</a> and open it. It installs for your account and needs no administrator rights.</li>
+<li>If SmartScreen appears, choose <strong>More info</strong>, then <strong>Run anyway</strong>. The installer is not code signed yet.</li>
+</ol>
+<p>Emend needs 64-bit Windows 10 or 11.</p>
+</section>
+<section id="change-a-value">
+<h2>Change a value</h2>
+<ol>
+<li>Save in your game, then close the game.</li>
+<li>In Emend, choose the game in the <strong>Library</strong>, or drop the save file on the window.</li>
+<li>Find the value and type a new one. This only prepares the change. Nothing is written yet.</li>
+<li>Review the changes and confirm the write.</li>
+<li>Load the save in the game.</li>
+</ol>
+<h3 id="change-a-value-what-happens-when-you-write">What happens when you write</h3>
+<p>Emend checks that the file did not change in the meantime, makes a backup, and changes only the values you edited. Then it reads the file again. If anything else changed, it puts the original back.</p>
+<h3 id="change-a-value-undo-a-write">Undo a write</h3>
+<p>Every write makes a restore point. Open <strong>Backup</strong> to go back to one. In Settings you choose how many to keep: 3, 10, 25 or all.</p>
+</section>
+<section id="find-the-right-value">
+<h2>Find the right value</h2>
+<h3 id="find-the-right-value-classic-and-smart">Classic and Smart</h3>
+<p><strong>Classic</strong> is a list of every value in the save. <strong>Smart</strong> sorts the same values into groups such as Money, Hearts, Route flags, Progress, Stats and Items. If a value is in the wrong group, move it. Emend remembers that for the game and does not change the save.</p>
+<h3 id="find-the-right-value-dowse">Dowse</h3>
+<p>Use Dowse when you do not know what a value is called.</p>
+<ol>
+<li>Save the game.</li>
+<li>Do one thing, such as buying an item, and save in another slot.</li>
+<li>Open both saves in <strong>Dowse</strong>. It shows only what changed.</li>
+</ol>
+<p>If you know the numbers, for example gold going from 12400 to 12650, type both and Dowse finds the value.</p>
+</section>
+<section id="fix-a-save-that-will-not-load">
+<h2>Fix a save that will not load</h2>
+<p><strong>Save Fix</strong> is for Ren'Py games. It is experimental. After a game update, old saves can stop loading because something in the game was renamed or removed. Save Fix compares your saves with the game and says what is wrong.</p>
+<ul>
+<li><strong>Fix only this save</strong> repairs the selected one.</li>
+<li><strong>Fix all saves</strong> repairs every save of the game.</li>
+</ul>
+<p>The repaired save is a new file in a free slot, and your original stays as it is. Some repairs add a small script to the game folder instead. Each of those can be removed again.</p>
+<h3 id="fix-a-save-that-will-not-load-ask-ai">Ask AI</h3>
+<p>This is off until you turn it on in Settings. It is for errors Emend cannot fix by itself. You need your own free key for Groq or OpenRouter. Emend shows you the exact text before it is sent, and you approve the answer before it is used.</p>
+</section>
+<section id="play-with-a-walkthrough">
+<h2>Play with a walkthrough</h2>
+<p>In the <strong>Mods</strong> tab, Emend can add a walkthrough to a Ren'Py game and to some games built as web pages. It is experimental.</p>
+<div class="docs-table"><table>
+<thead><tr><th scope="col">Colour</th><th scope="col">Meaning</th></tr></thead>
+<tbody>
+<tr><td>Green</td><td>The choice helps</td></tr>
+<tr><td>Red</td><td>A value drops, or a route or scene is lost</td></tr>
+<tr><td>Yellow</td><td>Nothing important changes</td></tr>
+</tbody>
+</table></div>
+<p>A short note next to each choice says what it does, such as "Mika affection +1". With <strong>See all</strong> on, the game plays the other answers first and then yours.</p>
+<p>Removing the walkthrough puts the game back, and saves you made with it still load.</p>
+<h3 id="play-with-a-walkthrough-trace-an-ending">Trace an ending</h3>
+<p><strong>Trace</strong> shows which choices lead to an ending in a Ren'Py game, and compares your save with what the ending needs. It shows only choices and numbers, never the story.</p>
+</section>
+<section id="gallery">
+<h2>Gallery</h2>
+<p>For Ren'Py games, the Mods tab can add two buttons to the game's gallery. <strong>Unlock all</strong> shows everything, and <strong>Lock unseen</strong> shows only what you have reached. The game's own records do not change. If a game has no gallery, Emend can build one from its scenes.</p>
+<p>For RPG Maker MV and MZ, Emend lists the switches a recollection room waits for, and you can set them in the save.</p>
+</section>
+<section id="come-back-to-an-old-game">
+<h2>Come back to an old game</h2>
+<p><strong>Where was I?</strong> opens your newest save of a game and shows when you stopped, in which scene, the last lines you read, and how much was added to the game since. It changes nothing.</p>
+<p>You can also give any save a name and a note with <strong>Name</strong>. Emend stores them on your PC and not in the save.</p>
+</section>
+<section id="remove-a-mod">
+<h2>Remove a mod</h2>
+<p>Before you add a mod, open <strong>Files</strong> in the Mods tab and take a snapshot of the game folder. Later, Emend shows which files were added or changed and can move the added ones out. Without a snapshot, compare with a clean copy of the game or use <strong>Find mod files</strong>.</p>
+</section>
+<section id="supported-saves">
+<h2>Supported saves</h2>
+<div class="docs-table"><table>
+<thead><tr><th scope="col">Game engine</th><th scope="col">Files</th></tr></thead>
+<tbody>
+<tr><td>Ren'Py 6 to 8</td><td><code>*.save</code>, <code>persistent</code></td></tr>
+<tr><td>RPG Maker MV</td><td><code>*.rpgsave</code></td></tr>
+<tr><td>RPG Maker MZ</td><td><code>*.rmmzsave</code></td></tr>
+<tr><td>Unity</td><td>Naninovel <code>*.nson</code>, BinaryFormatter files, XML</td></tr>
+<tr><td>Tyrano</td><td><code>*.sav</code></td></tr>
+<tr><td>Others</td><td>Files that contain JSON</td></tr>
+</tbody>
+</table></div>
+<p>Some games encrypt their saves with a key only they have. Emend tells you when that is the case and does not open them for editing.</p>
+</section>
+<section id="privacy">
+<h2>Privacy</h2>
+<p>Emend works offline and has no account or telemetry. It connects to the internet only if you turn on Ask AI and press Send. Code inside a save is never run.</p>
+</section>
+<section id="troubleshooting">
+<h2>Troubleshooting</h2>
+<h3 id="troubleshooting-my-game-is-not-in-the-library">My game is not in the Library</h3>
+<p>Add its folder with <strong>Add folder</strong>, or drop a save file on the window.</p>
+<h3 id="troubleshooting-the-save-opens-read-only">The save opens read-only</h3>
+<p>Emend could not be sure of writing it back correctly, or the game would reject a changed file. You can still look at the values.</p>
+<h3 id="troubleshooting-the-game-asks-if-i-trust-the-save">The game asks if I trust the save</h3>
+<p>Newer Ren'Py games sign their saves. Emend signs the file again only if it was made on your PC. If the save came from someone else, the game still asks.</p>
+<h3 id="troubleshooting-the-value-goes-back-after-loading">The value goes back after loading</h3>
+<p>The game may calculate it from another value, or keep a second copy. Use Dowse to find what else changes with it.</p>
+<h3 id="troubleshooting-something-else">Something else</h3>
+<p><a href="https://github.com/Abudora-0/Emend/issues">Open an issue</a> with the name of the game, its engine and its version.</p>
+</section>
+  </article>
+</main>
+
+<footer class="foot">
+  <div class="foot-in">
+    <div class="foot-cta">
+      <p>Got a number to <span class="x">fix<i></i></span> <em>emend</em>?</p>
+      <div>
+        <a class="btn btn-bone big" href="/download"><span>Download for Windows</span></a>
+        <p class="foot-ver"><span data-release-version>v0.7.2</span>, free and open source</p>
+      </div>
+    </div>
+
+    <div class="foot-cols">
+      <div class="entry">
+        <p class="word">emend <span>verb</span></p>
+        <p class="def">To correct a text by striking out what is wrong and writing in the fix. Also why the M in the logo is crossed out.</p>
+      </div>
+      <nav aria-label="On this page">
+        <p>On this page</p>
+        <a href="/#how">How it works</a>
+        <a href="/#dowse">Dowse</a>
+        <a href="/#walkthrough">Walkthrough</a>
+        <a href="/#safety">Safety</a>
+        <a href="/#formats">Formats</a>
+      </nav>
+      <nav aria-label="Help">
+        <p>Help</p>
+        <a href="/docs" aria-current="page">Docs</a>
+        <a href="/docs#change-a-value">Change a value</a>
+        <a href="/docs#fix-a-save-that-will-not-load">Fix a save</a>
+        <a href="/docs#troubleshooting">Troubleshooting</a>
+      </nav>
+      <nav aria-label="Project">
+        <p>Project</p>
+        <a href="https://github.com/Abudora-0/Emend" rel="noopener">Source</a>
+        <a href="https://github.com/Abudora-0/Emend/issues" rel="noopener">Report a bug</a>
+        <a href="https://github.com/Abudora-0/Emend/blob/main/LICENSE" rel="noopener">MIT license</a>
+      </nav>
+    </div>
+
+    <div class="giant" aria-hidden="true"><span>EM</span><span class="struck"><span>M</span><i></i></span><span>END</span></div>
+
+    <div class="foot-base">
+      <p>Engine names are trademarks of their owners. Emend is not affiliated with them.</p>
+      <a href="/#top">Back to top &uarr;</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
